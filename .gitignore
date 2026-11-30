@@ -16,3 +16,7 @@ data/jupyter_session.json
 .DS_Store
 Thumbs.db
 _archive/
+# 本地工具产物与未入库的站点草稿
+.qoder-credits/
+.zcode/
+site-intro/
