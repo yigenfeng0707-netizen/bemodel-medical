@@ -61,6 +61,8 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：CI 内 `npm ci && npm ru
 
 **邮箱注册**：登录页支持「邮箱注册」，注册即创建 `VIEWER`（只读）账号并自动登录（`POST /api/auth/register`，bcrypt cost=12、邮箱格式与唯一性校验、注册限流 5 次/小时/IP、密码策略 ≥12 位且不含邮箱/弱口令）。可用 `REGISTRATION_ENABLED=false` 关闭注册。
 
+> **部署数据生命周期（重要）**：魔搭创空间每次部署会重建容器，容器内 PostgreSQL（`/var/lib/postgresql/data`，无外部持久卷）随之重置——业务演示库由启动播种重建，但**用户注册/写入的数据不跨部署持久**。因此生产环境**不**播种演示口令账号（`admin123` 等），账号统一由 `SECURITY_CREATE_USERS`（UPSERT，Secret 为真相源）在每次启动时对齐；若要长期保留注册账号/业务数据，需接入外部持久化 PostgreSQL。
+
 演示账号（仅用于本地复现环境，与原版 V26/V29 一致）：
 
 > 公网实例不得沿用下表口令。公网账号由仓库 Secrets `SECURITY_CREATE_USERS` 预置（`admin`=ADMIN 强随机口令、`demo`=VIEWER 固定口令），另支持邮箱自助注册（默认 VIEWER）；上表仅为本地复现默认种子。

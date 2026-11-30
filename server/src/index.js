@@ -132,7 +132,10 @@ async function bootstrap() {
       const demoSeeded = await seedDemoDbs();
       console.log(demoSeeded ? '[BeModel] 生产演示模式：九个业务演示库已生成' : '[BeModel] 生产演示模式：业务库数据达标，跳过播种');
     }
-    await seedUsers();
+    // 演示账号（admin123 等）不在生产种子：魔搭每次部署重建容器、容器内 PG 数据重置，
+    // 种默认口令会导致弱口令每次复活。生产账号统一由 SECURITY_CREATE_USERS(UPSERT) 驱动，
+    // 需要复现演示账号时显式 SEED_DEMO_USERS=true。
+    if (process.env.SEED_DEMO_USERS === 'true' || process.env.SEED_DEMO_USERS === '1') await seedUsers();
     await seedPlatformData();
   }
 

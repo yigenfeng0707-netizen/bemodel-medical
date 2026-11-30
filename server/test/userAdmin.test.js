@@ -117,7 +117,7 @@ test('parseCreateSpec: 非法格式 / 角色 / 冲突均拒绝', () => {
   assert.throws(() => userAdmin.parseCreateSpec('demo=' + NEW_HASH, [], ['demo']), /创建与删除/);
 });
 
-test('applySecurityOverrides: creates 落库生效（新插入 + 已存在跳过）', async () => {
+test('applySecurityOverrides: creates 落库生效（新插入 + UPSERT 对齐密码）', async () => {
   await resetUsers();
   const bcrypt = (await import('bcryptjs')).default;
   const h = userAdmin.hashPassword('Crea7e!UsersOk');
@@ -125,10 +125,16 @@ test('applySecurityOverrides: creates 落库生效（新插入 + 已存在跳过
     SECURITY_CREATE_USERS: `newuser1=EDITOR=${h},newuser2=${h}`,
   });
   assert.equal(r.created.length, 2);
-  assert.ok(r.created.every(c => c.inserted === 1));
+  assert.ok(r.created.every(c => c.upserted === 1));
   const row = await platform.prepare("SELECT * FROM bm_user WHERE username='newuser1'").get();
   assert.equal(row.role, 'EDITOR');
-  const r2 = await userAdmin.applySecurityOverrides({ SECURITY_CREATE_USERS: `newuser1=${h}` });
-  assert.equal(r2.created[0].inserted, 0, '已存在应跳过不覆盖');
-  assert.ok(bcrypt.compareSync('Crea7e!UsersOk', (await platform.prepare("SELECT password_hash FROM bm_user WHERE username='newuser2'").get()).password_hash), '密码哈希应可校验');
+  assert.ok(bcrypt.compareSync('Crea7e!UsersOk', row.password_hash), '新账号密码哈希应可校验');
+  // 第二次用不同密码 UPSERT：应覆盖密码（Secret 为真相源）
+  const h2 = userAdmin.hashPassword('N3w!PasswordOk');
+  const r2 = await userAdmin.applySecurityOverrides({ SECURITY_CREATE_USERS: `newuser1=VIEWER=${h2}` });
+  assert.equal(r2.created[0].upserted, 1);
+  const row2 = await platform.prepare("SELECT * FROM bm_user WHERE username='newuser1'").get();
+  assert.equal(row2.role, 'VIEWER');
+  assert.ok(bcrypt.compareSync('N3w!PasswordOk', row2.password_hash), 'UPSERT 应覆盖为新密码');
+  assert.ok(!bcrypt.compareSync('Crea7e!UsersOk', row2.password_hash), '旧密码应失效');
 });
