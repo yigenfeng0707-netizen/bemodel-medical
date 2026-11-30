@@ -23,8 +23,9 @@ export const platform = makeAdapter(platformPool);
 platform._pool = platformPool;
 platform.initSchema = initPlatformSchema;
 
-// ---------- 数据库初始化（连接 postgres 维护库，创建平台库与各业务库） ----------
-const adminPool = createPool({ ...config.pg, database: 'postgres' });
+// ---------- 数据库初始化（连接维护库，创建平台库与各业务库） ----------
+// 维护库名可配置：本地 PG 为 postgres；Neon 等托管 PG 默认库常为 neondb（PG_ADMIN_DB 指定）
+const adminPool = createPool({ ...config.pg, database: config.pg.adminDb });
 
 export async function ensureDatabases() {
   const dbNames = [config.pg.platformDb, ...Object.values(config.pg.demoDbs)];
