@@ -61,6 +61,17 @@ if (isProd) {
   requireEnv('PG_PASSWORD');
 }
 
+// 生产环境拒绝 CORS 通配放行（魔搭空间 Secrets 遗留的 "*" 优先级高于 CI 注入 .env，
+// 代码级兜底强制清空——前端由后端同源托管，无需跨域）
+export function sanitizeCorsOrigins(list, prod) {
+  const out = [...list];
+  if (prod && out.includes('*')) {
+    console.error('[BeModel] CORS_ORIGINS 含 "*"，生产环境拒绝通配放行，已强制禁用跨域（如需放行请列出具体域名）');
+    out.length = 0;
+  }
+  return out;
+}
+
 export const config = {
   env: env.NODE_ENV || 'development',
   isProd,
@@ -118,6 +129,9 @@ export const config = {
   // MCP 端点 API Key（缺失则拒绝访问）
   mcpApiKey: env.MCP_API_KEY || '',
 
-  // 跨域白名单（生产收紧）
-  corsOrigins: (env.CORS_ORIGINS || (isProd ? '' : 'http://localhost:5173')).split(',').map(s => s.trim()).filter(Boolean),
-};
+  // 跨域白名单（生产收紧；通配符在会被强制拒绝，防止 Secrets 误配全放行）
+  corsOrigins: sanitizeCorsOrigins(
+    (env.CORS_ORIGINS || (isProd ? '' : 'http://localhost:5173')).split(',').map(s => s.trim()).filter(Boolean),
+    isProd,
+  ),
+}
