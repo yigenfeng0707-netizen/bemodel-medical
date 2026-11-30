@@ -20,9 +20,10 @@ case "$PG_HOST" in
   *) EXTERNAL_PG=1 ;;
 esac
 
-export PGPASSWORD="$PG_PASSWORD"
-export PGSSLMODE=${PGSSLMODE:-prefer}
-psql_check() { psql -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$1" -c 'SELECT 1' >/dev/null 2>&1; }
+# 注意：不要 export PGSSLMODE/PGPASSWORD 到全局——node-postgres 会读取 PGSSLMODE 并尝试 SSL，
+# 而本地自装 PG 不支持 SSL，会导致应用启动失败。仅在 psql 探测时局部传入；
+# 应用侧 SSL 由 config.js 的 PG_SSL 控制（PG_SSL=true 才启用，外部托管 PG 时设置）。
+psql_check() { PGPASSWORD="$PG_PASSWORD" PGSSLMODE=prefer psql -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$1" -c 'SELECT 1' >/dev/null 2>&1; }
 
 if [ "$EXTERNAL_PG" = "1" ]; then
   # ---------- 外部托管 PG：跳过本地自举，等待连通 ----------
