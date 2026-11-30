@@ -47,7 +47,9 @@ jobs:
           npm ci
           npm run build
           grep -q "X-Token" dist/assets/*.js || { echo "::error::dist missing X-Token interceptor"; exit 1; }
-          if grep -q "admin123" dist/assets/*.js; then echo "::error::dist leaks demo password"; exit 1; fi
+          for p in admin123 model123 reviewer123 viewer123; do
+            if grep -q "$p" dist/assets/*.js; then echo "::error::dist leaks demo password ($p)"; exit 1; fi
+          done
 
       - name: Clone studio repo
         run: |
