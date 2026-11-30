@@ -122,6 +122,10 @@ async function bootstrap() {
     await seedPlatformData();
   }
 
+  // 3.25 账号运维覆盖（Secrets 驱动的密码轮换/账号删除，见 docs/账号安全加固清单.md P0-1/P0-2）
+  const { applySecurityOverrides } = await import('./userAdmin.js');
+  await applySecurityOverrides();
+
   // 3.5 向量补齐：embedding 端点可用时把种子文档的分块补上向量（失败保持 NULL，检索降级为关键词路）
   if (config.embedding.baseUrl) {
     try {
