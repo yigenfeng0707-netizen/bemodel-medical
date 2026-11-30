@@ -136,7 +136,9 @@ export function authorize(req, res, next) {
 export const authRouter = express.Router();
 authRouter.post('/login', async (req, res) => {
   const { username, password } = req.body || {};
-  const name = String(username || '');
+  // 邮箱账号统一小写归一（注册时已小写存储），避免大小写导致登录失败或绕过锁定
+  const raw = String(username || '');
+  const name = raw.includes('@') ? raw.trim().toLowerCase() : raw;
   if (lockedUntil(name) > Date.now()) {
     await auditLogin(req, name, false, 'LOCKED');
     throw new BizException('失败次数过多，账号已临时锁定，请 15 分钟后再试');
@@ -151,6 +153,37 @@ authRouter.post('/login', async (req, res) => {
   await auditLogin(req, name, true, 'SUCCESS');
   res.json(ok({ token: issueToken(user), username: user.username, displayName: user.display_name, role: user.role }));
 });
+// ---------- 邮箱注册（REGISTRATION_ENABLED 控制，默认开放；注册即 VIEWER 只读） ----------
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+export function registrationEnabled() { return process.env.REGISTRATION_ENABLED !== 'false'; }
+export function passwordProblems(username, pwd) {
+  const problems = [];
+  if (String(pwd).length < 12) problems.push('长度至少 12 位');
+  if (username && String(pwd).toLowerCase().includes(String(username).toLowerCase())) problems.push('不能包含用户名/邮箱');
+  if (/123|password|admin|qwerty|letmein/i.test(pwd)) problems.push('包含弱口令模式');
+  return problems;
+}
+
+authRouter.post('/register', async (req, res) => {
+  if (!registrationEnabled()) throw new BizException('注册功能未开放');
+  const { username, password, displayName } = req.body || {};
+  const email = String(username || '').trim().toLowerCase();
+  if (email.length > 100 || !EMAIL_RE.test(email)) throw new BizException('邮箱格式不正确');
+  const problems = passwordProblems(email, String(password || ''));
+  if (problems.length) throw new BizException('密码不满足要求：' + problems.join('、'));
+  if (await platform.prepare('SELECT 1 FROM bm_user WHERE username=?').get(email)) {
+    throw new BizException('该邮箱已注册');
+  }
+  const name = String(displayName || '').trim().slice(0, 64) || email.split('@')[0];
+  await platform.prepare('INSERT INTO bm_user(username, password_hash, display_name, role) VALUES (?,?,?,?)')
+    .run(email, bcrypt.hashSync(String(password), 12), name, 'VIEWER');
+  const ip = req.ip || req.socket?.remoteAddress || '';
+  const ua = String(req.headers['user-agent'] || '').slice(0, 500);
+  await platform.prepare('INSERT INTO bm_login_audit(username, ip, user_agent, success, result) VALUES (?,?,?,?,?)')
+    .run(email, ip, ua, 1, 'REGISTER');
+  res.json(ok({ username: email, role: 'VIEWER', displayName: name }));
+});
+
 authRouter.post('/logout', (req, res) => {
   const a = currentReq(req);
   if (!a) return deny(res, 401, '未登录或已过期');
