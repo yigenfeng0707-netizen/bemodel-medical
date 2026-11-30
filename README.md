@@ -63,6 +63,12 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：CI 内 `npm ci && npm ru
 
 > **部署数据生命周期（重要）**：魔搭创空间每次部署会重建容器，容器内 PostgreSQL（`/var/lib/postgresql/data`，无外部持久卷）随之重置——业务演示库由启动播种重建，但**用户注册/写入的数据不跨部署持久**。因此生产环境**不**播种演示口令账号（`admin123` 等），账号统一由 `SECURITY_CREATE_USERS`（UPSERT，Secret 为真相源）在每次启动时对齐；若要长期保留注册账号/业务数据，需接入外部持久化 PostgreSQL。
 
+**外部持久化 PostgreSQL（长期保留数据，可选）**：默认容器内 PG 每次部署重置。要长期保留注册账号/业务数据，接入外部托管 PG（推荐 Neon 免费版，支持多 database）即可，应用代码零改动：
+1. Neon（https://neon.tech）新建项目，取得连接信息（host/port/user/password/admin 库名）
+2. 仓库 Secrets 配置 `PG_HOST` `PG_PORT` `PG_USER` `PG_PASSWORD` `PG_ADMIN_DB`（默认 `neondb`）`PG_SSL=true` `JWT_SECRET` `APP_SECRET_KEY`（密钥可用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 生成）
+3. push 触发部署；`entrypoint.sh` 检测到 `PG_HOST` 非本地即跳过容器内 PG 自举，直接连外部 PG，并自动建库/播种
+4. 验收：注册一个账号 → 再触发一次部署 → 该账号仍能登录（即持久化成功）
+
 演示账号（仅用于本地复现环境，与原版 V26/V29 一致）：
 
 > 公网实例不得沿用下表口令。公网账号由仓库 Secrets `SECURITY_CREATE_USERS` 预置（`admin`=ADMIN 强随机口令、`demo`=VIEWER 固定口令），另支持邮箱自助注册（默认 VIEWER）；上表仅为本地复现默认种子。
