@@ -121,8 +121,12 @@ jobs:
             case "$S" in
               *Fail*|*Error*)
                 echo "::error::build status $S"
-                curl -sS "https://modelscope.cn/openapi/v1/studios/$OWNER/$STUDIO/logs/build" \
-                  -H "Authorization: Bearer $MS_TOKEN" | head -c 3000
+                for kind in build run; do
+                  echo "===== $kind logs (tail) ====="
+                  curl -sS -m 30 "https://modelscope.cn/openapi/v1/studios/$OWNER/$STUDIO/logs/$kind" \
+                    -H "Authorization: Bearer $MS_TOKEN" -o "/tmp/${kind}.json" || echo "curl $kind failed"
+                  python3 -c "import json;d=json.load(open('/tmp/${kind}.json'));logs=(d.get('data') or {}).get('logs') or [];print('\n'.join(logs[-160:]))" 2>/dev/null || head -c 2000 "/tmp/${kind}.json"
+                done
                 exit 1;;
             esac
             LIVE=$(curl -sS -A "$UA" "https://$OWNER-$STUDIO.ms.show/" | grep -oE 'assets/index-[^"]+\.js' | head -1 || true)
