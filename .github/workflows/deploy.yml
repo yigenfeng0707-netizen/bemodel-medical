@@ -113,7 +113,7 @@ jobs:
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0"
           ENTRY=$(grep -oE 'assets/index-[^"]+\.js' web/dist/index.html | head -1)
           S=""
-          for i in $(seq 1 70); do
+          for i in $(seq 1 140); do
             S=$(curl -sS "https://modelscope.cn/api/v1/studio/$OWNER/$STUDIO/status" \
               | python3 -c 'import sys,json;print(json.load(sys.stdin)["Data"]["Status"])' || echo Unknown)
             case "$S" in
