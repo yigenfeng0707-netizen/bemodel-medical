@@ -29,6 +29,8 @@ const pgConn = {
   user: env.PG_USER || 'bemodel',
   password: env.PG_PASSWORD || 'bemodel',
 };
+// 外部托管 PG（Neon / RDS 等）通常强制 SSL：PG_SSL=true 时启用（rejectUnauthorized=false 兼容托管/自签证书）
+if (env.PG_SSL === 'true' || env.PG_SSL === '1') pgConn.ssl = { rejectUnauthorized: false };
 // 测试隔离：DATA_DIR 存在时，为平台库与各业务库追加测试后缀，避免多套件互相污染
 const testSuffix = env.DATA_DIR ? '_' + path.basename(env.DATA_DIR).replace(/[^A-Za-z0-9_]/g, '_') : '';
 // 平台元数据库名
@@ -79,7 +81,7 @@ export const config = {
   host: env.HOST || '0.0.0.0', // 容器内须监听 0.0.0.0
 
   // PostgreSQL
-  pg: { ...pgConn, platformDb, demoDbs },
+  pg: { ...pgConn, platformDb, demoDbs, adminDb: env.PG_ADMIN_DB || 'postgres' },
 
   // 密钥（生产强制，开发/测试用默认）
   jwtSecret: env.JWT_SECRET || 'bemodel-dev-jwt-secret-do-not-use-in-prod',
