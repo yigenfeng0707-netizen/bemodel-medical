@@ -122,6 +122,7 @@ export const config = {
   proposalTopN: 10,
   inspectIntervalMs: 30 * 60 * 1000,
   reconcileIntervalMs: 24 * 3600 * 1000,
+  auditRetentionDays: parseInt(env.AUDIT_RETENTION_DAYS || '90', 10),
 
   // 前端静态资源目录（由后端托管，魔搭/阿里云同镜像）
   webDist: env.WEB_DIST || path.resolve(__dirname, '../../web/dist'),

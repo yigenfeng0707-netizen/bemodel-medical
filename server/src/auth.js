@@ -65,6 +65,13 @@ async function auditLogin(req, username, success, result) {
     .run(username, ip, ua, success ? 1 : 0, result);
 }
 
+// ---------- 审计日志保留策略（90 天，对应清单 P1-8 运维项） ----------
+export async function cleanupLoginAudit(retentionDays) {
+  const days = parseInt(retentionDays ?? 90, 10) || 90;
+  const res = await platform.prepare('DELETE FROM bm_login_audit WHERE created_at < ?').run(new Date(Date.now() - days * 86400 * 1000));
+  return res.changes;
+}
+
 // ---------- 角色权限 ----------
 export const ROLES = ['ADMIN', 'EDITOR', 'REVIEWER', 'VIEWER'];
 function currentReq(req) { return req.auth || null; }
