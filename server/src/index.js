@@ -41,12 +41,15 @@ app.use(helmet({
 app.use(cors({ origin: config.corsOrigins }));
 // 登录接口限流：15 次/分钟
 const loginLimiter = rateLimit({ windowMs: 60 * 1000, max: 15, standardHeaders: true, legacyHeaders: false, message: '登录请求过于频繁，请稍后再试' });
+// 注册接口限流：5 次/小时/IP（防批量注册）
+const registerLimiter = rateLimit({ windowMs: 3600 * 1000, max: 5, standardHeaders: true, legacyHeaders: false, message: '注册请求过于频繁，请稍后再试' });
 
 // ---------- 路由 ----------
 app.use(requireAuth);
 app.use(authorize);
 // 登录限流仅作用于登录端点
 app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth/register', registerLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/llm', llmRouter);
 app.use('/api/ontology', ontologyRouter);

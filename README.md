@@ -57,11 +57,13 @@ cd web && npm install && npm run dev
 
 push 到 `main` 触发 `.github/workflows/deploy.yml`：CI 内 `npm ci && npm run build` 重建前端（校验 X-Token 拦截器，杜绝 dist 漏重建）→ 组装部署子集（Dockerfile / server / embed / web/dist，保留平台 meta）→ 推送创空间 master → `POST /openapi/v1/studios/.../deploy` 触发构建 → 轮询状态并校验线上入口 hash 与 `/api/health`。需在仓库 Secrets 配置 `MODELSCOPE_TOKEN`（魔搭访问令牌，写权限）；`keepalive.yml` 每 6 小时带浏览器 UA  ping 双地址防休眠。改前端后无需手动 build——CI 会重建；本地直推创空间时仍须先 `cd web && npm run build`。
 
-运行时安全配置注入：仓库 Secrets `SECURITY_ROTATE_HASHES` / `SECURITY_DELETE_USERS` / `CORS_ORIGINS` 非空时，CI 会写入部署子集 `server/.env`（`.dockerignore` 精确放行），容器启动时由 `loadDotEnv` 加载并执行账号轮换/删除（`server/src/userAdmin.js`）；空间 Secrets 优先级更高不会被覆盖，轮换完成后删除对应 Secrets 即失效。
+运行时安全配置注入：仓库 Secrets `SECURITY_ROTATE_HASHES` / `SECURITY_CREATE_USERS` / `SECURITY_DELETE_USERS` / `CORS_ORIGINS` 非空时，CI 会写入部署子集 `server/.env`（`.dockerignore` 精确放行），容器启动时由 `loadDotEnv` 加载并执行账号轮换/创建/删除（`server/src/userAdmin.js`）；空间 Secrets 优先级更高不会被覆盖，轮换完成后删除对应 Secrets 即失效。
+
+**邮箱注册**：登录页支持「邮箱注册」，注册即创建 `VIEWER`（只读）账号并自动登录（`POST /api/auth/register`，bcrypt cost=12、邮箱格式与唯一性校验、注册限流 5 次/小时/IP、密码策略 ≥12 位且不含邮箱/弱口令）。可用 `REGISTRATION_ENABLED=false` 关闭注册。
 
 演示账号（仅用于本地复现环境，与原版 V26/V29 一致）：
 
-> 公网实例不得沿用下表口令。上线前须按 `docs/账号安全加固清单.md` 完成账号收敛、密码轮换与密钥替换；公网只读账号信息以介绍站实际公示为准。
+> 公网实例不得沿用下表口令。公网账号由仓库 Secrets `SECURITY_CREATE_USERS` 预置（`admin`=ADMIN 强随机口令、`demo`=VIEWER 固定口令），另支持邮箱自助注册（默认 VIEWER）；上表仅为本地复现默认种子。
 
 | 账号 | 密码 | 角色 |
 |---|---|---|
