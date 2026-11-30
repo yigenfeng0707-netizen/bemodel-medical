@@ -94,6 +94,17 @@ setInterval(() => {
   try { runInspect().catch(e => console.error('[BeModel] 巡检失败', e.message)); } catch (e) { console.error('[BeModel] 巡检失败', e.message); }
 }, config.inspectIntervalMs);
 
+// ---------- 审计日志保留策略（每日清理，启动即执行，对应清单 P1-8 运维项） ----------
+const { cleanupLoginAudit } = await import('./auth.js');
+async function runAuditCleanup() {
+  try {
+    const deleted = await cleanupLoginAudit(config.auditRetentionDays);
+    if (deleted) console.log(`[BeModel] 审计日志清理完成：删除 ${deleted} 条超过 ${config.auditRetentionDays} 天的记录`);
+  } catch (e) { console.error('[BeModel] 审计日志清理失败', e.message); }
+}
+await runAuditCleanup();
+setInterval(runAuditCleanup, 24 * 3600 * 1000);
+
 // ---------- 启动流程（异步：建库 → 建表 → 播种 → 监听） ----------
 async function bootstrap() {
   // 1. 创建平台库与各业务库

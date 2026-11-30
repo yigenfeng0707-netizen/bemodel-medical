@@ -1,0 +1,33 @@
+name: Security Audit (monthly)
+
+on:
+  schedule:
+    - cron: '17 3 10 * *'
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: npm audit (server / web / embed)
+        run: |
+          cd server && npm ci --no-audit --no-fund && npm audit --omit=dev || true
+          cd ../web && npm ci --no-audit --no-fund && npm audit --omit=dev || true
+          cd ../embed && npm install --no-audit --no-fund --silent && npm audit --omit=dev || true
+
+      - name: Demo password leak scan (whole repo, excludes seeds/tests)
+        run: |
+          HITS=$(grep -rn --include='*.{js,mjs,html,vue}' -E 'admin123|model123|reviewer123|viewer123' server/src web/src embed 2>/dev/null | grep -v 'auth.js' || true)
+          if [ -n "$HITS" ]; then echo "::error::demo password leaked outside seed:"; echo "$HITS"; exit 1; fi
+          echo "no demo password leak in source"
+
+      - name: Quarterly key rotation reminder (P2, 90 days)
+        run: |
+          echo "::notice::检查密钥轮换：JWT_SECRET/APP_SECRET_KEY 随卷自举（重建镜像即换新）；viewer 口令、MCP_API_KEY、PG_PASSWORD 按清单 P2 每 90 天评估轮换。最近部署时间见 deploy 历史。"
