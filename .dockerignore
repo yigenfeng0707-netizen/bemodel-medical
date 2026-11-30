@@ -13,6 +13,8 @@ _reference/
 *.log
 .env
 .env.*
+# CI 注入的运行时安全配置（账号轮换/删除、CORS）需随镜像进入容器
+!server/.env
 .chrome-clone/
 .edge-profile/
 .screenshots/

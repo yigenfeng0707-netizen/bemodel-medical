@@ -16,6 +16,9 @@ jobs:
     env:
       MS_TOKEN: ${{ secrets.MODELSCOPE_TOKEN }}
       STUDIO: ${{ vars.MS_STUDIO_NAME || 'bemodel-medical' }}
+      SECURITY_ROTATE_HASHES: ${{ secrets.SECURITY_ROTATE_HASHES }}
+      SECURITY_DELETE_USERS: ${{ secrets.SECURITY_DELETE_USERS }}
+      CORS_ORIGINS: ${{ secrets.CORS_ORIGINS }}
     steps:
       - uses: actions/checkout@v4
 
@@ -68,6 +71,15 @@ jobs:
           cp ../embed/package.json ../embed/server.mjs embed/
           rm -rf web/dist
           cp -r ../web/dist web/dist
+          # 运行时安全配置注入：仓库 Secrets → server/.env（容器启动 loadDotEnv 加载，
+          # 空间 Secrets 优先级更高；轮换完成后删除对应 Secrets 即失效）
+          if [ -n "$SECURITY_ROTATE_HASHES" ] || [ -n "$SECURITY_DELETE_USERS" ] || [ -n "$CORS_ORIGINS" ]; then
+            : > server/.env
+            if [ -n "$SECURITY_ROTATE_HASHES" ]; then echo "SECURITY_ROTATE_HASHES=$SECURITY_ROTATE_HASHES" >> server/.env; fi
+            if [ -n "$SECURITY_DELETE_USERS" ]; then echo "SECURITY_DELETE_USERS=$SECURITY_DELETE_USERS" >> server/.env; fi
+            echo "CORS_ORIGINS=${CORS_ORIGINS}" >> server/.env
+            echo "server/.env runtime overrides injected"
+          fi
           # 平台 meta（README.md 卡片头 / .gitattributes）保持不动
 
       - name: Commit and push
