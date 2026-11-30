@@ -87,11 +87,13 @@ export async function applySecurityOverrides(env = process.env) {
     console.log(`[BeModel][security] 已轮换账号密码：${username}（命中 ${res.changes} 行）`);
   }
   const created = [];
-  const ins = platform.prepare('INSERT INTO bm_user(username, password_hash, display_name, role) VALUES (?,?,?,?) ON CONFLICT(username) DO NOTHING');
+  // UPSERT：Secret 为账号真相源，每次启动把密码/角色对齐到 Secret 值（容器重建数据重置后仍固定可用）
+  const ins = platform.prepare(`INSERT INTO bm_user(username, password_hash, display_name, role) VALUES (?,?,?,?)
+    ON CONFLICT(username) DO UPDATE SET password_hash=EXCLUDED.password_hash, role=EXCLUDED.role`);
   for (const { username, role, hash } of creates) {
     const res = await ins.run(username, hash, username.split('@')[0], role);
-    created.push({ username, role, inserted: res.changes });
-    console.log(`[BeModel][security] 已创建/确认账号：${username}（${role}，${res.changes ? '新插入' : '已存在跳过'}）`);
+    created.push({ username, role, upserted: res.changes });
+    console.log(`[BeModel][security] 已创建/对齐账号：${username}（${role}）`);
   }
   const deleted = [];
   for (const username of deletions) {
