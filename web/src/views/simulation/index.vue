@@ -38,7 +38,20 @@
     </el-card>
     <el-card shadow="never">
       <template #header><b>最近推演</b></template>
-      <el-table :data="runs" size="small" @row-click="(r) => loadRun(r.id)">
+      <DataCards
+        v-if="isMobile"
+        :data="runs"
+        title-key="scenario"
+        key-field="id"
+        clickable
+        :fields="[
+          { label: 'ID', prop: 'id' },
+          { label: '状态', prop: 'status' },
+          { label: '时间', prop: 'created_at' },
+        ]"
+        @row-click="(r) => loadRun(r.id)"
+      />
+      <el-table v-else :data="runs" size="small" @row-click="(r) => loadRun(r.id)">
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="scenario" label="场景" width="140" />
         <el-table-column prop="status" label="状态" width="100" />
@@ -51,6 +64,10 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { simScenarios, simStart, simStatus, simRuns, simReset } from '../../api';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
+
+const { isMobile } = useBreakpoint();
 
 const scenarios = ref([]); const scenario = ref('STOCK_CUT');
 const drugCode = ref('D006'); const quantity = ref(0);
@@ -87,4 +104,8 @@ onMounted(async () => { scenarios.value = await simScenarios(); runs.value = awa
 .node-card.empty { opacity: .6; }
 .mb12 { margin-bottom: 12px; } .mr4 { margin-right: 4px; }
 :deep(.el-table__row) { cursor: pointer; }
+
+@media (max-width: 767px) {
+  .node-card { display: block; min-width: 0; width: 100%; }
+}
 </style>

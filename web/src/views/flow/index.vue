@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <el-row :gutter="12">
-      <el-col :span="8">
+      <el-col :xs="24" :sm="24" :md="8">
         <el-card shadow="never">
           <template #header>
             <div class="card-header">
@@ -25,7 +25,7 @@
           <el-pagination v-model:current-page="pageNo" :page-size="20" :total="total" layout="prev, pager, next" style="margin-top:8px" @current-change="loadPatients" />
         </el-card>
       </el-col>
-      <el-col :span="16">
+      <el-col :xs="24" :sm="24" :md="16">
         <el-card shadow="never" v-if="loop">
           <template #header>
             <div class="card-header">
@@ -34,7 +34,7 @@
             </div>
           </template>
           <template v-if="mode === 'INP'">
-            <el-descriptions :column="3" size="small" border class="mb12">
+            <el-descriptions :column="descCols" size="small" border class="mb12">
               <el-descriptions-item label="住院号">{{ loop.patient.inhos_no }}</el-descriptions-item>
               <el-descriptions-item label="性别/年龄">{{ loop.patient.sex }} / {{ loop.patient.age }}</el-descriptions-item>
               <el-descriptions-item label="状态">{{ loop.patient.status }}</el-descriptions-item>
@@ -46,7 +46,27 @@
               <el-descriptions-item label="结算总额">¥{{ loop.settleTotal }}</el-descriptions-item>
             </el-descriptions>
             <div class="mb12"><b>医嘱闭环</b></div>
-            <el-table :data="loop.orders" size="small" class="mb12" max-height="300">
+            <DataCards
+              v-if="isMobile"
+              :data="loop.orders"
+              title-key="itemName"
+              key-field="orderId"
+              :fields="[
+                { label: '医嘱号', prop: 'orderId' },
+                { label: '类型', prop: 'orderType' },
+                { label: '医生', prop: 'doctor' },
+                { label: '计费', value: (row) => (row.fee ? `¥${row.fee.amount}（${row.fee.feeStatus === '2' ? '已退费' : '正常'}）` : '—') },
+                { label: '执行环节', value: execText },
+              ]"
+            >
+              <template #tags="{ row }">
+                <el-tag size="small" :type="loopTag(row.loopStatus)">{{ loopText(row.loopStatus) }}</el-tag>
+              </template>
+              <template #actions="{ row }">
+                <el-button v-if="row.loopStatus === 'BROKEN'" size="small" text type="danger" @click.stop="$router.push('/cs')">根因分析</el-button>
+              </template>
+            </DataCards>
+            <el-table v-else :data="loop.orders" size="small" class="mb12" max-height="300">
               <el-table-column prop="orderId" label="医嘱号" width="150" class-name="mono" />
               <el-table-column prop="itemName" label="项目" min-width="130" />
               <el-table-column label="类型" width="80"><template #default="{ row }"><el-tag size="small" :type="{ 检验: 'primary', 药品: 'success', 检查: 'warning' }[row.orderType]">{{ row.orderType }}</el-tag></template></el-table-column>
@@ -70,7 +90,19 @@
               </el-table-column>
             </el-table>
             <div class="mb12"><b>缴费与结算</b></div>
-            <el-table :data="loop.payments" size="small" class="mb12" max-height="180">
+            <DataCards
+              v-if="isMobile"
+              :data="loop.payments"
+              title-key="payTypeName"
+              key-field="pay_time"
+              :fields="[
+                { label: '时间', prop: 'pay_time' },
+                { label: '金额', prop: 'amount' },
+                { label: '渠道', prop: 'channel' },
+                { label: '操作员', prop: 'operator' },
+              ]"
+            />
+            <el-table v-else :data="loop.payments" size="small" class="mb12" max-height="180">
               <el-table-column prop="pay_time" label="时间" width="170" />
               <el-table-column label="类型" width="110"><template #default="{ row }"><el-tag size="small" :type="{ 预交金: 'primary', 结算补缴: 'success', 退费: 'danger', 门诊缴费: 'primary' }[row.payTypeName]">{{ row.payTypeName }}</el-tag></template></el-table-column>
               <el-table-column prop="amount" label="金额" width="110" />
@@ -79,12 +111,26 @@
             </el-table>
           </template>
           <template v-else>
-            <el-descriptions :column="3" size="small" border class="mb12">
+            <el-descriptions :column="descCols" size="small" border class="mb12">
               <el-descriptions-item label="卡号">{{ loop.reg.pat_card_no }}</el-descriptions-item>
               <el-descriptions-item label="挂号科室">{{ loop.reg.reg_dept }}</el-descriptions-item>
               <el-descriptions-item label="挂号状态">{{ loop.reg.reg_status === '2' ? '已退号' : '已挂号' }}</el-descriptions-item>
             </el-descriptions>
-            <el-table :data="loop.prescs" size="small" class="mb12" max-height="300">
+            <DataCards
+              v-if="isMobile"
+              :data="loop.prescs"
+              title-key="item_name"
+              key-field="presc_id"
+              :fields="[
+                { label: '处方号', prop: 'presc_id' },
+                { label: '状态', prop: 'presc_status' },
+              ]"
+            >
+              <template #tags="{ row }">
+                <el-tag size="small" :type="loopTag(row.loopStatus)">{{ loopText(row.loopStatus) }}</el-tag>
+              </template>
+            </DataCards>
+            <el-table v-else :data="loop.prescs" size="small" class="mb12" max-height="300">
               <el-table-column prop="presc_id" label="处方号" width="150" class-name="mono" />
               <el-table-column prop="item_name" label="项目" min-width="130" />
               <el-table-column prop="presc_status" label="状态" width="90" />
@@ -109,7 +155,7 @@
 
     <el-dialog v-model="staffDlg" :title="staffInfo?.staff?.staff_name || '人员档案'" width="560px">
       <template v-if="staffInfo?.found">
-        <el-descriptions :column="2" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 2" size="small" border>
           <el-descriptions-item label="工号">{{ staffInfo.staff.staff_id }}</el-descriptions-item>
           <el-descriptions-item label="角色">{{ staffInfo.staff.role }}</el-descriptions-item>
           <el-descriptions-item label="职称">{{ staffInfo.staff.title }}</el-descriptions-item>
@@ -127,6 +173,11 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
 import { listFlowPatients, flowLoop, listOpdPatients, opdLoop, staffTrace, patientRdfUrl } from '../../api';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
+
+const { isMobile, isTablet } = useBreakpoint();
+const descCols = computed(() => (isMobile.value ? 1 : isTablet.value ? 2 : 3));
 
 const mode = ref('INP');
 const keyword = ref('');
@@ -138,6 +189,12 @@ const shownTimeline = computed(() => showAllTimeline.value ? (loop.value?.timeli
 const rdfUrl = computed(() => patientRdfUrl(curKey.value));
 const loopText = (s) => ({ CLOSED: '闭环完成', CLOSED_CANCELED: '取消闭环', BROKEN: '异常中断', PENDING: '进行中', UNPAID: '未缴费' }[s] || s);
 const loopTag = (s) => ({ CLOSED: 'success', CLOSED_CANCELED: 'info', BROKEN: 'danger', PENDING: 'warning', UNPAID: 'warning' }[s] || 'info');
+const execText = (row) => {
+  if (row.orderType === '检验') return `申请 ${row.execInfo?.applyStatus} → 报告 ${row.execInfo?.reportStatus}`;
+  if (row.orderType === '检查') return `报告 ${row.execInfo?.abnormalFlag === 'Y' ? '⚠ 异常' : '正常'}`;
+  if (row.orderType === '药品') return `发药 ${row.execInfo?.dispenseStatus} · 审方 ${row.execInfo?.reviewResult || '—'}`;
+  return '—';
+};
 
 async function loadPatients() {
   if (mode.value === 'INP') {

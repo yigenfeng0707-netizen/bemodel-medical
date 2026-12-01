@@ -1,0 +1,65 @@
+{
+  "手机390": {
+    "errors": [],
+    "pages": {
+      "/clinical": {
+        "overflowX": 0,
+        "cards": 26,
+        "tables": 0,
+        "aside": null
+      },
+      "/gov": {
+        "overflowX": 0,
+        "cards": 42,
+        "tables": 0,
+        "aside": null
+      },
+      "/architecture": {
+        "overflowX": 0,
+        "cards": 0,
+        "tables": 0,
+        "aside": null
+      },
+      "/flow": {
+        "overflowX": 0,
+        "cards": 7,
+        "tables": 0,
+        "aside": null
+      }
+    }
+  },
+  "平板820": {
+    "errors": [],
+    "pages": {
+      "/clinical": {
+        "overflowX": 0,
+        "cards": 0,
+        "tables": 1,
+        "aside": 64
+      },
+      "/gov": {
+        "overflowX": 0,
+        "cards": 0,
+        "tables": 2,
+        "aside": 64
+      }
+    }
+  },
+  "电脑1440": {
+    "errors": [],
+    "pages": {
+      "/clinical": {
+        "overflowX": 0,
+        "cards": 0,
+        "tables": 1,
+        "aside": 240
+      },
+      "/gov": {
+        "overflowX": 0,
+        "cards": 0,
+        "tables": 2,
+        "aside": 240
+      }
+    }
+  }
+}

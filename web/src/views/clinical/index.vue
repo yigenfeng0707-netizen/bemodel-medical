@@ -10,8 +10,25 @@
             </div>
           </template>
           <el-row :gutter="12">
-            <el-col :span="10">
-              <el-table :data="records" size="small" max-height="560" highlight-current-row @row-click="selectRecord">
+            <el-col :xs="24" :sm="24" :md="10">
+              <DataCards
+                v-if="isMobile"
+                :data="records"
+                title-key="patient_name"
+                key-field="record_id"
+                clickable
+                :fields="[
+                  { label: '病案号', prop: 'record_id' },
+                  { label: '类型', prop: 'record_type' },
+                  { label: '主诊断', prop: 'diag_main' },
+                ]"
+                @row-click="selectRecord"
+              >
+                <template #tags="{ row }">
+                  <el-tag size="small" :type="qcTag(row.qcStatus)">{{ row.qcStatus }}</el-tag>
+                </template>
+              </DataCards>
+              <el-table v-else :data="records" size="small" max-height="560" highlight-current-row @row-click="selectRecord">
                 <el-table-column prop="record_id" label="病案号" width="110" class-name="mono" />
                 <el-table-column prop="patient_name" label="患者" width="90" />
                 <el-table-column prop="record_type" label="类型" width="90" />
@@ -21,9 +38,9 @@
                 </el-table-column>
               </el-table>
             </el-col>
-            <el-col :span="14">
+            <el-col :xs="24" :sm="24" :md="14">
               <template v-if="curRecord">
-                <el-descriptions :column="2" size="small" border class="mb12">
+                <el-descriptions :column="isMobile ? 1 : 2" size="small" border class="mb12">
                   <el-descriptions-item label="病案号">{{ curRecord.record_id }}</el-descriptions-item>
                   <el-descriptions-item label="住院号">{{ curRecord.inhos_no }}</el-descriptions-item>
                   <el-descriptions-item label="主诊断">{{ curRecord.diag_main }}</el-descriptions-item>
@@ -70,7 +87,21 @@
               <el-button type="primary" size="small" :loading="detecting" @click="detect">执行预警检测</el-button>
             </div>
           </template>
-          <el-table :data="alerts" size="small">
+          <DataCards
+            v-if="isMobile"
+            :data="alerts"
+            title-key="title"
+            key-field="ref_no"
+            :fields="[
+              { label: '预警号', prop: 'ref_no' },
+              { label: '时间', prop: 'occurred_at' },
+            ]"
+          >
+            <template #tags="{ row }">
+              <el-tag size="small" :type="row.status === '待处置' ? 'danger' : 'success'">{{ row.status }}</el-tag>
+            </template>
+          </DataCards>
+          <el-table v-else :data="alerts" size="small">
             <el-table-column prop="ref_no" label="预警号" width="200" class-name="mono" />
             <el-table-column prop="title" label="内容" min-width="260" />
             <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="row.status === '待处置' ? 'danger' : 'success'">{{ row.status }}</el-tag></template></el-table-column>
@@ -86,6 +117,10 @@
 import { ref, computed, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { listQcRecords, checkQc, checkAllQc, getQcResult, validateShacl, detectAlerts, listLinks, patientRdfUrl } from '../../api';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
+
+const { isMobile } = useBreakpoint();
 
 const tab = ref('qc');
 const keyword = ref(''); const records = ref([]); const curRecord = ref(null);

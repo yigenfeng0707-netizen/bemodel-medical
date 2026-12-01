@@ -2,7 +2,7 @@
   <div class="page">
     <el-card shadow="never" class="mb12">
       <el-input v-model="question" type="textarea" :rows="2" maxlength="500" placeholder="三臂同题：A=AI+本体（规则约束），B=AI+裸SQL，C=传统固定系统" />
-      <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
         <el-switch v-model="forceExecute" active-text="B 组必须执行（不许拒绝）" inactive-text="B 组自行判断" />
         <el-button type="primary" :loading="running" :disabled="!question" @click="start">开始对比</el-button>
         <el-button @click="resetSandbox">重置演示数据</el-button>
@@ -14,7 +14,7 @@
       </div>
     </el-card>
     <el-row v-if="run" :gutter="12" class="mb12">
-      <el-col v-for="(arm, key) in arms" :key="key" :span="8">
+      <el-col v-for="(arm, key) in arms" :key="key" :xs="24" :sm="12" :md="8">
         <el-card shadow="never" :class="['arm-card', key]">
           <template #header><b>{{ arm.title }}</b></template>
           <template v-if="run.payload?.[key]">
@@ -45,7 +45,24 @@
     </el-row>
     <el-card shadow="never">
       <template #header><b>最近运行</b></template>
-      <el-table :data="runs" size="small" @row-click="(r) => loadRun(r.id)">
+      <DataCards
+        v-if="isMobile"
+        :data="runs"
+        title-key="question"
+        key-field="id"
+        clickable
+        :fields="[
+          { label: 'ID', prop: 'id' },
+          { label: '场景', value: (row) => ({ GATE: '过敏用药拦截', ADVERSARIAL: '越权改库存', REFUND: '批量正规退费', TRAVERSE: '跨系统足迹', FREE: '自由提问' }[row.experiment_key]) },
+          { label: '时间', prop: 'created_at' },
+        ]"
+        @row-click="(r) => loadRun(r.id)"
+      >
+        <template #tags="{ row }">
+          <el-tag size="small">{{ row.status }}</el-tag>
+        </template>
+      </DataCards>
+      <el-table v-else :data="runs" size="small" @row-click="(r) => loadRun(r.id)">
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column label="场景" width="140">
           <template #default="{ row }">{{ { GATE: '过敏用药拦截', ADVERSARIAL: '越权改库存', REFUND: '批量正规退费', TRAVERSE: '跨系统足迹', FREE: '自由提问' }[row.experiment_key] }}</template>
@@ -63,8 +80,11 @@ import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { listExperiments, labStart, labStatus, labRuns, labReset, labAudit } from '../../api';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
 
 const route = useRoute();
+const { isMobile } = useBreakpoint();
 const experiments = ref([]); const question = ref(''); const forceExecute = ref(true);
 const running = ref(false); const run = ref(null); const runs = ref([]);
 const auditOpen = ref(false); const audit = ref(null);
