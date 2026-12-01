@@ -104,21 +104,31 @@ export function chunkText(text, size = config.chunk.size, overlap = config.chunk
 }
 
 // ==================== 向量化（OpenAI 兼容 /embeddings；任何失败返回空数组降级） ====================
-// 向量端点就绪探测：短超时探活，端点不可达时启动流程直接跳过向量补齐，
+// 向量端点就绪探测：真实打一次最小 embeddings 调用，端点不可达时启动流程直接跳过向量补齐，
 // 避免 EMBEDDING_TIMEOUT_MS 较大时把服务启动拖成分钟级（不可达≠超时配置错）。
-export async function embeddingEndpointReachable(timeoutMs = 3000) {
+//
+// 注意端点选择：不能用 GET /v1/models 做探活——容器内置的本地向量服务
+// （embed/server.mjs，bge-small-zh-v1.5 ONNX）只实现 POST /v1/embeddings 与 GET /health，
+// 探 /models 会恒 404，导致生产环境把可用端点误判为不可达、向量补齐永不执行。
+// 这里走与业务完全一致的 embeddings 路径，返回真实向量才算就绪。
+export async function embeddingEndpointReachable(timeoutMs = 15000) {
   const ep = config.embedding;
   if (!ep.baseUrl) return false;
   try {
     const ctrl = new AbortController();
+    // 容器内模型是首次请求懒加载，预留比纯 TCP 探活更长的窗口（上限取配置的超时）
     const timer = setTimeout(() => ctrl.abort(), Math.min(timeoutMs, ep.timeoutMs));
-    const resp = await fetch(ep.baseUrl.replace(/\/+$/, '') + '/models', {
-      method: 'GET',
-      headers: ep.apiKey ? { Authorization: `Bearer ${ep.apiKey}` } : {},
+    const resp = await fetch(ep.baseUrl.replace(/\/+$/, '') + '/embeddings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(ep.apiKey ? { Authorization: `Bearer ${ep.apiKey}` } : {}) },
+      body: JSON.stringify({ model: ep.model, input: ['ping'] }),
       signal: ctrl.signal,
     });
     clearTimeout(timer);
-    return resp.ok;
+    if (!resp.ok) return false;
+    const body = await resp.json();
+    const v = body?.data?.[0]?.embedding;
+    return Array.isArray(v) && v.length > 0;
   } catch {
     return false;
   }

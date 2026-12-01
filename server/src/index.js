@@ -27,6 +27,51 @@ import { runInspect } from './misc.js';
 export const app = express();
 app.use(express.json({ limit: '20mb' }));
 
+// ---------- 静态资源预压缩（构建期产出 .br/.gz） ----------
+// 生产形态是「后端同端口托管前端」，前面没有 nginx 做压缩；
+// 这里按 Accept-Encoding 优先返回预压缩副本，并把原始文件的 Content-Type 带上。
+const PRECOMPRESSIBLE = /\.(js|mjs|css|html|svg|json|map|txt|xml|woff2?)$/i;
+const MIME_BY_EXT = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
+function precompressedAssets(root) {
+  return (req, res, next) => {
+    const ae = req.headers['accept-encoding'] || '';
+    let urlPath;
+    try { urlPath = decodeURIComponent(req.path); } catch { return next(); }
+    if (!PRECOMPRESSIBLE.test(urlPath)) return next();
+    const ext = path.extname(urlPath).toLowerCase();
+    const candidates = [];
+    if (/\bbr\b/.test(ae)) candidates.push('.br');
+    if (/\bgzip\b/.test(ae)) candidates.push('.gz');
+    for (const suffix of candidates) {
+      const file = path.join(root, urlPath + suffix);
+      // 防目录穿越：解析后必须仍在 root 内
+      if (!path.resolve(file).startsWith(path.resolve(root))) continue;
+      if (!fs.existsSync(file)) continue;
+      res.setHeader('Content-Encoding', suffix.slice(1));
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Type', MIME_BY_EXT[ext] || 'application/octet-stream');
+      // 内容哈希资源长缓存，其余短缓存
+      if (urlPath.startsWith('/assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      else if (urlPath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+      else res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.sendFile(file);
+    }
+    return next();
+  };
+}
+
 // ---------- 安全中间件 ----------
 // 魔搭创空间以跨域 iframe 嵌入本站：frameguard 与 CSP frame-ancestors 必须放行平台域名
 app.use(helmet({
@@ -164,10 +209,34 @@ async function bootstrap() {
   // 4. 托管前端静态资源（SPA history fallback）
   const webDist = config.webDist;
   if (fs.existsSync(webDist)) {
-    app.use(express.static(webDist));
+    // 4.1 预压缩产物优先（生产为后端同端口托管，无反向代理做 gzip）
+    //     构建期由 web/scripts/precompress.mjs 生成 .br/.gz，服务端按 Accept-Encoding 择一返回
+    app.use(precompressedAssets(webDist));
+    // 4.2 内容哈希资源（/assets/*）可长期强缓存；其余走 express.static
+    app.use('/assets', express.static(path.join(webDist, 'assets'), {
+      maxAge: '365d', immutable: true,
+    }));
+    app.use(express.static(webDist, {
+      maxAge: '1h',
+      setHeaders(res, filePath) {
+        if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache');
+      },
+    }));
     // Express 5 不再支持 '*' 通配路由，用正则中间件实现 SPA history 回退
     app.get(/^(?!\/api\/|\/mcp).*/, (req, res) => {
-      res.sendFile(path.join(webDist, 'index.html'));
+      res.setHeader('Cache-Control', 'no-cache');
+      const ae = req.headers['accept-encoding'] || '';
+      const idx = path.join(webDist, 'index.html');
+      for (const suffix of [/\bbr\b/.test(ae) ? '.br' : null, /\bgzip\b/.test(ae) ? '.gz' : null]) {
+        if (!suffix) continue;
+        const file = idx + suffix;
+        if (!fs.existsSync(file)) continue;
+        res.setHeader('Content-Encoding', suffix.slice(1));
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Type', MIME_BY_EXT['.html']);
+        return res.sendFile(file);
+      }
+      res.sendFile(idx);
     });
     console.log(`[BeModel] 前端静态资源托管：${webDist}`);
   }
