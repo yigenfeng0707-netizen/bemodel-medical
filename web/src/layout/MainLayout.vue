@@ -6,14 +6,14 @@
     </el-aside>
 
     <!-- 手机：抽屉式导航 -->
-    <el-drawer v-model="menuOpen" direction="ltr" size="78%" :with-header="false" class="nav-drawer">
+    <el-drawer v-model="menuOpen" direction="ltr" size="78%" :with-header="false" class="nav-drawer" aria-label="主导航">
       <SideMenu :miss-count="missCount" />
     </el-drawer>
 
     <el-container>
-      <el-header :height="topbarHeight" class="topbar">
+      <el-header class="topbar">
         <div class="topbar-left">
-          <el-button v-if="isMobile" class="menu-btn" :icon="Menu" text aria-label="打开菜单" @click="menuOpen = true" />
+          <el-button v-if="isMobile" class="menu-btn" :icon="Menu" text aria-label="打开主导航菜单" @click="menuOpen = true" />
           <div class="topbar-title">
             <span class="page-title">{{ $route.meta.title }}</span>
             <span v-if="!isMobile" class="crumb">BeModel / {{ $route.meta.title }}</span>
@@ -23,13 +23,13 @@
         <div class="topbar-right">
           <span v-if="isDesktop" class="status-wrap"><span class="status-dot" />系统运行正常</span>
           <el-badge :value="unread || ''" :hidden="!unread" class="bell">
-            <el-button :icon="Bell" text @click="noticeOpen = true; loadNotices()" />
+            <el-button :icon="Bell" text aria-label="巡检告警通知" @click="noticeOpen = true; loadNotices()" />
           </el-badge>
           <el-tag v-if="llmHealth && !isMobile" size="small" :type="llmHealth[0]?.healthy ? 'success' : 'info'" effect="plain">
             AI: {{ llmHealth[0]?.model }}{{ llmHealth.length > 1 ? (llmHealth[1]?.healthy ? '（备正常）' : '（备异常）') : '' }}
           </el-tag>
           <el-dropdown @command="onUserCmd">
-            <span class="user-chip">
+            <span class="user-chip" role="button" tabindex="0" :aria-label="`当前用户 ${userStore.user?.displayName || ''}`">
               <span class="bm-avatar">{{ (userStore.user?.displayName || 'U').slice(0, 1) }}</span>
               <span v-if="!isMobile">{{ userStore.user?.displayName }}</span>
               <el-tag v-if="!isMobile" size="small" :type="userStore.roleTagType">{{ userStore.roleText }}</el-tag>
@@ -62,7 +62,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { Bell, Menu } from '@element-plus/icons-vue';
@@ -74,7 +74,6 @@ import SideMenu from './SideMenu.vue';
 const router = useRouter();
 const userStore = useUserStore();
 const { isMobile, isTablet, isDesktop } = useBreakpoint();
-const topbarHeight = computed(() => (isMobile.value ? '52px' : '60px'));
 const unread = ref(0);
 const missCount = ref(0);
 const llmHealth = ref(null);
@@ -106,7 +105,15 @@ onUnmounted(() => clearInterval(timer));
 
 <style scoped>
 .sidebar { background: var(--sidebar-bg); display: flex; flex-direction: column; overflow: hidden; }
-.topbar { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #eef2f5; gap: 8px; }
+.topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border-bottom: 1px solid #eef2f5;
+  /* 高度交给 CSS：min-height 保持视觉一致，padding-top 给刘海屏状态栏让位 */
+  height: auto;
+  min-height: var(--topbar-height);
+  padding: env(safe-area-inset-top, 0px) var(--page-pad-x) 0;
+  background: #fff;
+}
 .topbar-left { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .topbar-title { display: flex; align-items: baseline; min-width: 0; }
 .menu-btn { flex: none; margin-right: 2px; }
@@ -120,7 +127,13 @@ onUnmounted(() => clearInterval(timer));
 .notice-title { font-size: 13px; font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .notice-msg { font-size: 12px; color: var(--text-2); margin: 6px 0; }
 .notice-time { font-size: 11px; color: var(--text-3); }
-.main { background: #f6f8fa; padding: var(--page-pad-y) var(--page-pad-x); overflow-y: auto; overflow-x: hidden; }
+.main {
+  background: #f6f8fa;
+  padding: var(--page-pad-y) var(--page-pad-x);
+  /* 底部手势条避让 */
+  padding-bottom: calc(var(--page-pad-y) + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto; overflow-x: hidden;
+}
 </style>
 
 <style>

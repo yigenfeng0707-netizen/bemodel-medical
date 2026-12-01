@@ -4,7 +4,13 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue';
-import * as echarts from 'echarts';
+// 生产级：按需引入 ECharts（只保留关系图所需），避免整包 ~1MB 打进首屏
+import * as echarts from 'echarts/core';
+import { GraphChart } from 'echarts/charts';
+import { TooltipComponent, LegendComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+
+echarts.use([GraphChart, TooltipComponent, LegendComponent, CanvasRenderer]);
 
 const props = defineProps({
   nodes: { type: Array, default: () => [] },
@@ -22,6 +28,11 @@ const el = ref(null);
 let chart = null;
 let ro = null;
 
+// 尊重系统「减少动态效果」偏好：关闭力导向布局动画
+const reduceMotion = typeof window !== 'undefined'
+  && window.matchMedia
+  && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function render() {
   if (!chart || !el.value) return;
   const compact = props.compact;
@@ -32,7 +43,7 @@ function render() {
       confine: true,
     },
     legend: props.categories.length ? { data: props.categories.map(c => c.name), bottom: 0 } : undefined,
-    animationDuration: 400,
+    animationDuration: reduceMotion ? 0 : 400,
     series: [{
       type: 'graph', layout: props.layout, roam: true, scaleLimit: { min: 0.3, max: 3 },
       categories: props.categories,

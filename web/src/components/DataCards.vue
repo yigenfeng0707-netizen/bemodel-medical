@@ -5,7 +5,11 @@
       :key="rowKeyOf(row, i)"
       class="data-card"
       :class="{ clickable }"
+      :role="clickable ? 'button' : undefined"
+      :tabindex="clickable ? 0 : undefined"
       @click="onCardClick(row)"
+      @keydown.enter.prevent="onCardClick(row)"
+      @keydown.space.prevent="onCardClick(row)"
     >
       <div class="dc-head">
         <div class="dc-title">
@@ -53,6 +57,7 @@ function onCardClick(row) {
 .data-cards { display: flex; flex-direction: column; gap: 10px; }
 .data-card { border: 1px solid #eef2f5; border-radius: 10px; padding: 10px 12px; background: #fff; }
 .data-card.clickable { cursor: pointer; }
+.data-card.clickable:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .dc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .dc-title { font-size: 14px; font-weight: 600; word-break: break-all; }
 .dc-tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; flex: none; }

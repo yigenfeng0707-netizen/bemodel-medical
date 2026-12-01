@@ -23,6 +23,8 @@ site-intro/
 .arts/
 .security/
 .workbuddy/
+# 响应式回归扫描产物（脚本生成，不入库）
+web/test/responsive/report/
 # 凭据清单（含明文口令，禁止入库）
 账号密码清单.csv
 # Neon CLI 本地上下文（含项目/分支绑定）

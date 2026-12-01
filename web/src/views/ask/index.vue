@@ -133,7 +133,12 @@ onMounted(() => { if (route.query.q) send(route.query.q); });
 </script>
 
 <style scoped>
-.ask-page { height: calc(100vh - var(--topbar-height) - var(--page-pad-y) * 2); display: flex; }
+.ask-page {
+  /* 100vh 在移动端地址栏收放时会跳动，优先用 100dvh（不支持则回落到 100vh） */
+  height: calc(100vh - var(--topbar-height) - env(safe-area-inset-top, 0px) - var(--page-pad-y) * 2);
+  height: calc(100dvh - var(--topbar-height) - env(safe-area-inset-top, 0px) - var(--page-pad-y) * 2);
+  display: flex;
+}
 .chat-col { flex: 1; display: flex; flex-direction: column; background: #fff; border-radius: 12px; overflow: hidden; }
 .chat-scroll { flex: 1; overflow-y: auto; padding: 20px; }
 .welcome { text-align: center; padding: 60px 0; }
@@ -162,7 +167,11 @@ onMounted(() => { if (route.query.q) send(route.query.q); });
 .dots i { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); margin-left: 3px; animation: blink 1.2s infinite; }
 .dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
-.input-bar { display: flex; gap: 10px; padding: 12px 20px; border-top: 1px solid #eef2f5; align-items: flex-end; }
+.input-bar {
+  display: flex; gap: 10px; padding: 12px 20px; border-top: 1px solid #eef2f5; align-items: flex-end;
+  /* 底部手势条避让，保证输入框不被 Home Indicator 压住 */
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
 .mb12 { margin-bottom: 12px; } .mr4 { margin-right: 4px; }
 
 @media (max-width: 767px) {
