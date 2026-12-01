@@ -15,6 +15,8 @@
 ### 方式一：Docker Compose（推荐）
 
 ```bash
+# 前端产物不入库，构建镜像前先在本地构建（CI 部署时会自动构建）
+cd web && npm ci && npm run build && cd ..
 # 生产环境必须显式提供密钥（容器入口也会在数据卷内自动生成一份）
 JWT_SECRET=请替换 APP_SECRET_KEY=请替换 docker compose up -d --build
 # → http://127.0.0.1:7860（前端由后端直接托管，单端口）
