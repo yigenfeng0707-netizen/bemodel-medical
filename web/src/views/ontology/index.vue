@@ -20,7 +20,7 @@
         </el-card>
       </el-tab-pane>
       <!-- ============ 概念建模 ============ -->
-      <el-tab-pane label="概念建模" name="concept">
+      <el-tab-pane :label="isMobile ? '概念' : '概念建模'" name="concept">
         <el-row :gutter="12">
           <el-col :xs="24" :sm="24" :md="6">
             <el-card shadow="never">
@@ -379,7 +379,7 @@
       </el-tab-pane>
 
       <!-- ============ 实例浏览 ============ -->
-      <el-tab-pane label="实例浏览" name="instance" lazy>
+      <el-tab-pane :label="isMobile ? '实例' : '实例浏览'" name="instance" lazy>
         <el-card shadow="never">
           <template #header>
             <div class="card-header">
@@ -401,7 +401,7 @@
       </el-tab-pane>
 
       <!-- ============ 版本与LLM ============ -->
-      <el-tab-pane label="版本与LLM" name="release" lazy>
+      <el-tab-pane :label="isMobile ? '版本' : '版本与LLM'" name="release" lazy>
         <el-row :gutter="12">
           <el-col :xs="24" :sm="24" :md="10">
             <el-card shadow="never">
