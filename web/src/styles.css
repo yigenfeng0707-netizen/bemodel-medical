@@ -54,6 +54,10 @@ pre.sql-block, pre.json-block, pre.payload-block {
 
   /* 分页器在窄屏换行 */
   .el-pagination { flex-wrap: wrap; gap: 4px; }
+
+  /* 标签栏压缩：让 7 个标签在手机上一屏放下，减少箭头依赖 */
+  .el-tabs__item { padding: 0 8px !important; font-size: 12px; }
+  .el-tabs__nav-wrap::after { display: none; }
 }
 
 /* 触屏设备：去掉 hover 粘连，滚动更跟手 */
