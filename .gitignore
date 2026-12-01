@@ -1,6 +1,6 @@
 node_modules/
 dist/
-!web/dist/
+web/dist/
 *.db
 *.db-wal
 *.db-shm
@@ -23,3 +23,7 @@ site-intro/
 .arts/
 .security/
 .workbuddy/
+# 凭据清单（含明文口令，禁止入库）
+账号密码清单.csv
+# Neon CLI 本地上下文（含项目/分支绑定）
+.neon
