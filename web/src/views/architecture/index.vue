@@ -25,7 +25,7 @@
         </div>
       </template>
       <div v-if="viewMode === 'entities'" class="graph-tip">拖拽平移 · 滚轮缩放 · 点节点跳转对应页面</div>
-      <GraphCanvas v-if="viewMode === 'entities'" :nodes="graphNodes" :edges="graphEdges" layout="none" :height="chartHeight" :tooltip-formatter="tip" @node-click="onNodeClick" />
+      <GraphCanvas v-if="viewMode === 'entities'" :nodes="graphNodes" :edges="graphEdges" layout="none" :height="chartHeight" :compact="isMobile" :tooltip-formatter="tip" @node-click="onNodeClick" />
       <div v-else class="layers">
         <div v-for="layer in LAYERS" :key="layer.title" class="layer-col">
           <div class="layer-title" :style="{ background: layer.color }">{{ layer.title }}</div>
@@ -51,11 +51,14 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { architectureOverview } from '../../api';
+import { useBreakpoint } from '../../composables/useBreakpoint';
 import GraphCanvas from '../../components/GraphCanvas.vue';
 
 const router = useRouter();
+const { isMobile } = useBreakpoint();
 const data = ref({ nodes: [], edges: [] });
-const viewMode = ref('entities');
+// 手机端默认展示分层视图：节点全景在窄屏需要大幅横向拖拽，可读性差
+const viewMode = ref(isMobile.value ? 'layers' : 'entities');
 const keyword = ref('');
 const onlyUnmapped = ref(false);
 
@@ -96,7 +99,9 @@ const graphNodes = computed(() => {
   const byLayer = {};
   kept.forEach(n => { (byLayer[layerOf(n)] = byLayer[layerOf(n)] || []).push(n); });
   const maxCount = Math.max(1, ...Object.values(byLayer).map(a => a.length));
-  const rowGap = 36;
+  const rowGap = isMobile.value ? 26 : 36;
+  const layerGap = isMobile.value ? 120 : 340;
+  const layerX0 = isMobile.value ? 40 : 140;
   return kept.map(n => {
     const arr = byLayer[layerOf(n)];
     const idx = arr.indexOf(n);
@@ -105,7 +110,7 @@ const graphNodes = computed(() => {
     const dim = keyword.value && !(n.name || '').includes(keyword.value) && !(n.code || '').includes(keyword.value);
     return {
       id: n.id, name: n.name || n.code,
-      x: 140 + (layerOf(n) - 1) * 340, y,
+      x: layerX0 + (layerOf(n) - 1) * layerGap, y,
       symbolSize: st.size + (n.type === 'CONCEPT' ? Math.min(8, n.stats?.mappingCount || 0) : 0),
       itemStyle: { color: st.color, opacity: dim ? 0.15 : 1 },
       label: { show: n.type !== 'TABLE', color: dim ? '#c0c8d0' : '#1a2332', fontSize: n.type === 'DOMAIN' || n.type === 'DATASOURCE' ? 13 : 11 },
@@ -115,11 +120,13 @@ const graphNodes = computed(() => {
   });
 });
 const chartHeight = computed(() => {
-  if (viewMode.value !== 'entities') return '620px';
+  if (viewMode.value !== 'entities') return isMobile.value ? '520px' : '620px';
   const byLayer = {};
   data.value.nodes.filter(n => visibleTypes.value.includes(n.type)).forEach(n => { (byLayer[layerOf(n)] = byLayer[layerOf(n)] || []).push(n); });
   const maxCount = Math.max(1, ...Object.values(byLayer).map(a => a.length));
-  return `${Math.max(620, maxCount * 40 + 120)}px`;
+  const min = isMobile.value ? 420 : 620;
+  const rowGap = isMobile.value ? 26 : 40;
+  return `${Math.max(min, maxCount * rowGap + 120)}px`;
 });
 const graphEdges = computed(() => data.value.edges
   .filter(e => graphNodes.value.find(n => n.id === e.from) && graphNodes.value.find(n => n.id === e.to))
@@ -176,22 +183,29 @@ onMounted(async () => { data.value = await architectureOverview(); });
 </script>
 
 <style scoped>
-.stat-row { display: flex; gap: 12px; }
-.stat-card { flex: 1; text-align: center; }
+.stat-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.stat-card { flex: 1 1 130px; text-align: center; }
 .stat-num { font-size: 24px; font-weight: 700; }
 .stat-label { font-size: 12px; color: var(--text-3); }
-.layers { display: flex; gap: 12px; position: relative; padding: 8px 0; }
-.layer-col { flex: 1; border-radius: 12px; padding: 10px; }
+.layers { display: flex; gap: 12px; position: relative; padding: 8px 0; flex-wrap: wrap; }
+.layer-col { flex: 1 1 220px; border-radius: 12px; padding: 10px; }
 .layer-title { font-weight: 700; font-size: 13px; padding: 6px 10px; border-radius: 8px; margin-bottom: 10px; }
 .layer-node { background: #fff; border: 1px solid #eef2f5; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; transition: var(--transition); }
 .layer-node:hover { border-color: var(--primary); transform: translateY(-2px); }
 .layer-node b { display: block; font-size: 13px; }
 .layer-node span { font-size: 11px; color: var(--text-3); }
 .layer-arrows { position: absolute; top: 50%; left: 0; right: 0; text-align: center; color: var(--text-3); font-size: 12px; pointer-events: none; }
-.value-cards { display: flex; gap: 12px; }
+.value-cards { display: flex; gap: 12px; flex-wrap: wrap; }
 .graph-tip { font-size: 12px; color: var(--text-3); margin-bottom: 6px; }
 .mb12 { margin-bottom: 12px; }
-.vc { flex: 1; background: #f8fafc; border-radius: 8px; padding: 12px; }
+.vc { flex: 1 1 200px; background: #f8fafc; border-radius: 8px; padding: 12px; }
 .vc b { display: block; margin-bottom: 4px; }
 .vc span { font-size: 12px; color: var(--text-2); }
+
+@media (max-width: 767px) {
+  .stat-num { font-size: 20px; }
+  .layers { flex-direction: column; }
+  .layer-col { width: 100%; }
+  .layer-arrows { position: static; display: block; margin: 4px 0 8px; }
+}
 </style>

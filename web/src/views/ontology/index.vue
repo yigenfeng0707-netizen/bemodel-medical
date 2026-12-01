@@ -16,13 +16,13 @@
             </div>
           </template>
           <div style="font-size:12px;color:var(--text-3);margin-bottom:6px">拖拽平移 · 滚轮缩放 · 点节点查看概念详情 · 节点颜色 = 业务域 · 大小 = 生效映射数</div>
-          <GraphCanvas :nodes="kgNodes" :edges="kgEdges" layout="force" height="640px" :tooltip-formatter="kgTip" @node-click="(d) => openDetail({ code: d.raw.code })" />
+          <GraphCanvas :nodes="kgNodes" :edges="kgEdges" layout="force" :height="isMobile ? '420px' : '640px'" :compact="isMobile" :tooltip-formatter="kgTip" @node-click="(d) => openDetail({ code: d.raw.code })" />
         </el-card>
       </el-tab-pane>
       <!-- ============ 概念建模 ============ -->
       <el-tab-pane label="概念建模" name="concept">
         <el-row :gutter="12">
-          <el-col :span="6">
+          <el-col :xs="24" :sm="24" :md="6">
             <el-card shadow="never">
               <template #header><div class="card-header"><b>业务域</b><el-button size="small" :disabled="isViewer" @click="domainDlg = true">新建域</el-button></div></template>
               <el-tree :data="domainTree" :props="{ label: 'name', children: 'children' }" @node-click="onDomainClick">
@@ -33,7 +33,7 @@
               </el-tree>
             </el-card>
           </el-col>
-          <el-col :span="18">
+          <el-col :xs="24" :sm="24" :md="18">
             <el-card shadow="never">
               <template #header>
                 <div class="card-header">
@@ -47,7 +47,25 @@
                   </div>
                 </div>
               </template>
-              <el-table :data="pagedConcepts" size="small" @row-click="openDetail" highlight-current-row>
+              <DataCards
+                v-if="isMobile"
+                :data="pagedConcepts"
+                title-key="name"
+                key-field="code"
+                clickable
+                :fields="[
+                  { label: '编码', prop: 'code' },
+                  { label: '域', prop: 'domain_code' },
+                  { label: '负责人', prop: 'owner' },
+                  { label: '版本', prop: 'version' },
+                ]"
+                @row-click="openDetail"
+              >
+                <template #tags="{ row }">
+                  <el-tag size="small" :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
+                </template>
+              </DataCards>
+              <el-table v-else :data="pagedConcepts" size="small" @row-click="openDetail" highlight-current-row>
                 <el-table-column prop="code" label="编码" width="200" class-name="mono" />
                 <el-table-column prop="name" label="名称" width="140" />
                 <el-table-column prop="domain_code" label="域" width="140" />
@@ -63,7 +81,7 @@
           </el-col>
         </el-row>
 
-        <el-drawer v-model="detailDrawer" size="55%" :title="detail?.concept ? `${detail.concept.code}（${detail.concept.name}）` : ''">
+        <el-drawer v-model="detailDrawer" :size="isMobile ? '100%' : '55%'" :title="detail?.concept ? `${detail.concept.code}（${detail.concept.name}）` : ''">
           <el-tabs v-if="detail" v-model="innerTab">
             <el-tab-pane label="属性" name="attr">
               <el-button size="small" type="primary" :disabled="isViewer" class="mb12" @click="attrDlg = true">新增属性</el-button>
@@ -112,7 +130,7 @@
               </el-table>
             </el-tab-pane>
             <el-tab-pane label="图" name="graph">
-              <GraphCanvas :nodes="graphNodes" :edges="graphEdges" layout="force" height="380px" @node-click="(d) => openDetail({ code: d.id })" />
+              <GraphCanvas :nodes="graphNodes" :edges="graphEdges" layout="force" :height="isMobile ? '280px' : '380px'" :compact="isMobile" @node-click="(d) => openDetail({ code: d.id })" />
               <div class="mb12" style="margin-top:8px;display:flex;gap:8px;align-items:center">
                 <el-select v-model="closureRel" placeholder="选传递关系看闭包" size="small" style="width:200px" clearable>
                   <el-option v-for="r in transitiveRels" :key="r" :label="r" :value="r" />
@@ -253,7 +271,31 @@
               <el-button size="small" type="primary" :disabled="isViewer" @click="openRule()">新建规则</el-button>
             </div>
           </template>
-          <el-table :data="rules" size="small">
+          <DataCards
+            v-if="isMobile"
+            :data="rules"
+            title-key="name"
+            key-field="rule_code"
+            :fields="[
+              { label: '编码', prop: 'rule_code' },
+              { label: '概念', prop: 'concept_code' },
+              { label: '驱动', value: (row) => (row.engine === 'QC' ? '表达式驱动' : (row.metric_code ? '指标监控' : '声明式')) },
+              { label: '严重度', prop: 'severity' },
+              { label: '负责人', prop: 'owner' },
+            ]"
+          >
+            <template #tags="{ row }">
+              <el-tag size="small" :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
+            </template>
+            <template #actions="{ row }">
+              <el-button v-if="row.status === 'DRAFT'" size="small" text :disabled="isViewer" @click.stop="trRule(row, 'REVIEW')">提交评审</el-button>
+              <el-button v-if="row.status === 'REVIEW'" size="small" text type="success" :disabled="!canReview" @click.stop="trRule(row, 'PUBLISHED')">发布</el-button>
+              <el-button v-if="row.status === 'PUBLISHED'" size="small" text type="danger" :disabled="!canReview" @click.stop="trRule(row, 'DEPRECATED')">废弃</el-button>
+              <el-button v-if="row.status === 'DEPRECATED'" size="small" text :disabled="isViewer" @click.stop="trRule(row, 'DRAFT')">重建</el-button>
+              <el-button size="small" text @click.stop="ruleExprDlg = row">查看表达式</el-button>
+            </template>
+          </DataCards>
+          <el-table v-else :data="rules" size="small">
             <el-table-column prop="rule_code" label="编码" width="150" class-name="mono" />
             <el-table-column prop="name" label="名称" min-width="160" />
             <el-table-column prop="concept_code" label="概念" width="140" />
@@ -295,7 +337,28 @@
       <el-tab-pane label="动作" name="action" lazy>
         <el-card shadow="never">
           <template #header><div class="card-header"><b>动作（概念状态机）</b><span style="font-size:12px;color:var(--text-3)">已发布动作是 AI 与自动化的白名单能力边界</span></div></template>
-          <el-table :data="actions" size="small">
+          <DataCards
+            v-if="isMobile"
+            :data="actions"
+            title-key="name"
+            key-field="action_code"
+            :fields="[
+              { label: '编码', prop: 'action_code' },
+              { label: '作用概念', prop: 'concept_code' },
+              { label: '状态迁移', value: (row) => `${row.from_status || '（任意）'} → ${row.to_status}` },
+              { label: '触发', prop: 'trigger_desc' },
+            ]"
+          >
+            <template #tags="{ row }">
+              <el-tag size="small" :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
+            </template>
+            <template #actions="{ row }">
+              <el-button v-if="row.status === 'DRAFT'" size="small" text :disabled="isViewer" @click.stop="trAction(row, 'REVIEW')">提交评审</el-button>
+              <el-button v-if="row.status === 'REVIEW'" size="small" text type="success" :disabled="!canReview" @click.stop="trAction(row, 'PUBLISHED')">发布</el-button>
+              <el-button v-if="row.status === 'PUBLISHED'" size="small" text type="danger" :disabled="!canReview" @click.stop="trAction(row, 'DEPRECATED')">废弃</el-button>
+            </template>
+          </DataCards>
+          <el-table v-else :data="actions" size="small">
             <el-table-column prop="action_code" label="编码" width="180" class-name="mono" />
             <el-table-column prop="name" label="动作" width="120" />
             <el-table-column prop="concept_code" label="作用概念" width="160" />
@@ -340,7 +403,7 @@
       <!-- ============ 版本与LLM ============ -->
       <el-tab-pane label="版本与LLM" name="release" lazy>
         <el-row :gutter="12">
-          <el-col :span="10">
+          <el-col :xs="24" :sm="24" :md="10">
             <el-card shadow="never">
               <template #header>
                 <div class="card-header">
@@ -360,10 +423,10 @@
               </el-table>
             </el-card>
           </el-col>
-          <el-col :span="14">
+          <el-col :xs="24" :sm="24" :md="14">
             <el-card shadow="never">
               <template #header><div class="card-header"><b>LLM 调用审计</b></div></template>
-              <div style="display:flex;gap:20px" class="mb12">
+              <div style="display:flex;gap:20px;flex-wrap:wrap" class="mb12">
                 <span>总调用 <b>{{ llmS.total }}</b></span><span>成功率 <b>{{ llmS.successRate }}%</b></span>
                 <span>平均耗时 <b>{{ llmS.avgLatencyMs }}ms</b></span><span>本体版本 <b>{{ llmS.currentOntologyVersion }}</b></span>
               </div>
@@ -407,7 +470,7 @@
     </el-tabs>
 
     <!-- 扩展提案抽屉（本体增长回路） -->
-    <el-drawer v-model="proposalDrawer" size="700px" title="扩展提案（词表外说法处置）">
+    <el-drawer v-model="proposalDrawer" :size="isMobile ? '100%' : '700px'" title="扩展提案（词表外说法处置）">
       <el-tabs v-model="missTab">
         <el-tab-pane label="待处理" name="pending">
           <div v-for="m in pendingMisses" :key="m.id" class="miss-card">
@@ -495,11 +558,14 @@ import {
 } from '../../api';
 import { useUserStore } from '../../store/user';
 import { useConceptStore } from '../../store/user';
+import { useBreakpoint } from '../../composables/useBreakpoint';
 import GraphCanvas from '../../components/GraphCanvas.vue';
+import DataCards from '../../components/DataCards.vue';
 
 const route = useRoute(); const router = useRouter();
 const userStore = useUserStore();
 const conceptStore = useConceptStore();
+const { isMobile } = useBreakpoint();
 const isViewer = computed(() => userStore.isViewer);
 const canReview = computed(() => userStore.canReview);
 

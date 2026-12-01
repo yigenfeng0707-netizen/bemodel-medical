@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <el-row :gutter="12" class="mb12">
-      <el-col :span="6" v-for="s in statCards" :key="s.label">
+      <el-col :xs="12" :sm="12" :md="6" v-for="s in statCards" :key="s.label">
         <el-card shadow="never" class="stat-card"><div class="stat-num" :style="{ color: s.color }">{{ s.value }}</div><div class="stat-label">{{ s.label }}</div></el-card>
       </el-col>
     </el-row>
@@ -41,7 +41,28 @@
           <el-button size="small" type="primary" :disabled="isViewer" :loading="running" @click="gen">生成提案</el-button>
         </div>
       </template>
-      <el-table :data="proposals" size="small">
+      <DataCards
+        v-if="isMobile"
+        :data="proposals"
+        title-key="term"
+        key-field="id"
+        :fields="[
+          { label: '热度', prop: 'signal_count' },
+          { label: 'AI 判定', value: (row) => `${row.action === 'NEW_CONCEPT' ? '新建概念' : '挂靠术语'} ${row.target_concept_code || ''}` },
+          { label: '裁决人', prop: 'decided_by' },
+        ]"
+      >
+        <template #tags="{ row }">
+          <el-tag size="small" :type="{ PENDING: 'warning', ADOPTED: 'success', REJECTED: 'info' }[row.status]">{{ row.status }}</el-tag>
+        </template>
+        <template #actions="{ row }">
+          <template v-if="row.status === 'PENDING'">
+            <el-button size="small" text type="success" :disabled="isViewer" @click.stop="adopt(row)">采纳</el-button>
+            <el-button size="small" text type="danger" :disabled="isViewer" @click.stop="reject(row)">驳回</el-button>
+          </template>
+        </template>
+      </DataCards>
+      <el-table v-else :data="proposals" size="small">
         <el-table-column type="expand">
           <template #default="{ row }">
             <pre class="json-block">{{ pretty(row.suggestion_json) }}</pre>
@@ -67,7 +88,23 @@
 
     <el-card v-if="!isViewer" shadow="never">
       <template #header><b>澄清任务（A 型歧义证据，仅管理员/建模员可见）</b></template>
-      <el-table :data="clarifyTasks" size="small">
+      <DataCards
+        v-if="isMobile"
+        :data="clarifyTasks"
+        title-key="origin_question"
+        key-field="id"
+        :fields="[
+          { label: 'AI 缺什么', prop: 'clarify_question' },
+          { label: '用户补充', prop: 'supplement' },
+          { label: '轮次', prop: 'rounds' },
+          { label: '回流缺口', prop: 'miss_id' },
+        ]"
+      >
+        <template #tags="{ row }">
+          <el-tag size="small" :type="{ PENDING: 'warning', GAVE_UP: 'danger', RESOLVED: 'success' }[row.status]">{{ row.status }}</el-tag>
+        </template>
+      </DataCards>
+      <el-table v-else :data="clarifyTasks" size="small">
         <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag size="small" :type="{ PENDING: 'warning', GAVE_UP: 'danger', RESOLVED: 'success' }[row.status]">{{ row.status }}</el-tag></template></el-table-column>
         <el-table-column prop="origin_question" label="原问题" min-width="180" show-overflow-tooltip />
         <el-table-column prop="clarify_question" label="AI 缺什么" min-width="180" show-overflow-tooltip />
@@ -84,8 +121,11 @@ import { ref, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { listMisses, listProposals, runProposal, adoptProposal, rejectProposal, listClarify } from '../../api';
 import { useUserStore } from '../../store/user';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
 
 const userStore = useUserStore();
+const { isMobile } = useBreakpoint();
 const isViewer = computed(() => userStore.isViewer);
 const misses = ref([]); const filter = ref('pending');
 const proposals = ref([]); const running = ref(false); const clarifyTasks = ref([]);

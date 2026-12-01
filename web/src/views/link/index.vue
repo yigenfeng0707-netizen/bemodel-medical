@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <el-row :gutter="12">
-      <el-col :span="14">
+      <el-col :xs="24" :sm="24" :md="14">
         <el-card shadow="never" class="mb12">
           <template #header>
             <div class="card-header">
@@ -20,7 +20,24 @@
               <el-option v-for="c in concepts" :key="c.code" :label="c.code" :value="c.code" />
             </el-select>
           </div>
-          <el-table :data="nodes" size="small" max-height="420" @row-click="openNode">
+          <DataCards
+            v-if="isMobile"
+            :data="nodes"
+            title-key="title"
+            key-field="ref_no"
+            clickable
+            :fields="[
+              { label: '单号', prop: 'ref_no' },
+              { label: '状态', prop: 'status' },
+              { label: '时间', prop: 'occurred_at' },
+            ]"
+            @row-click="openNode"
+          >
+            <template #tags="{ row }">
+              <el-tag size="small" :type="typeTag(row.node_type)">{{ TYPE_NAMES[row.node_type] || row.node_type }}</el-tag>
+            </template>
+          </DataCards>
+          <el-table v-else :data="nodes" size="small" max-height="420" @row-click="openNode">
             <el-table-column label="类型" width="90"><template #default="{ row }"><el-tag size="small" :type="typeTag(row.node_type)">{{ TYPE_NAMES[row.node_type] || row.node_type }}</el-tag></template></el-table-column>
             <el-table-column prop="ref_no" label="单号" width="190" class-name="mono" />
             <el-table-column prop="title" label="标题" min-width="220" show-overflow-tooltip />
@@ -29,7 +46,7 @@
           </el-table>
         </el-card>
       </el-col>
-      <el-col :span="10">
+      <el-col :xs="24" :sm="24" :md="10">
         <el-card shadow="never" class="mb12">
           <template #header>
             <div class="card-header"><b>概念链路视图（故事线）</b></div>
@@ -53,7 +70,7 @@
       </el-col>
     </el-row>
 
-    <el-drawer v-model="nodeDrawer" size="45%" :title="curNode?.ref_no">
+    <el-drawer v-model="nodeDrawer" :size="isMobile ? '100%' : '45%'" :title="curNode?.ref_no">
       <template v-if="curNode">
         <el-descriptions :column="1" size="small" border class="mb12">
           <el-descriptions-item label="类型">{{ TYPE_NAMES[curNode.node_type] }}</el-descriptions-item>
@@ -65,7 +82,7 @@
         <div class="mb12"><b>链路追溯（双向 BFS）</b></div>
         <div v-if="trace" class="mb12">
           <div style="font-size:12px;color:var(--text-3)">上游 {{ trace.upstream.length }} 个 / 下游 {{ trace.downstream.length }} 个 / 共 {{ trace.nodes.length }} 节点 {{ trace.edges.length }} 边</div>
-          <GraphCanvas :nodes="traceGraphNodes" :edges="traceGraphEdges" layout="force" height="300px" @node-click="(d) => openNodeByRef(d.id)" />
+          <GraphCanvas :nodes="traceGraphNodes" :edges="traceGraphEdges" layout="force" :height="isMobile ? '240px' : '300px'" :compact="isMobile" @node-click="(d) => openNodeByRef(d.id)" />
         </div>
         <div class="mb12"><b>直接关联</b></div>
         <el-table :data="curRels" size="small" class="mb12">
@@ -116,10 +133,13 @@ import { ref, computed, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { listLinks, linkChain, linkTrace, linkChainRels, createLinkRel, deleteLinkRel, autoTicket, analyzeImpact } from '../../api';
 import { useUserStore, useConceptStore } from '../../store/user';
+import { useBreakpoint } from '../../composables/useBreakpoint';
 import GraphCanvas from '../../components/GraphCanvas.vue';
+import DataCards from '../../components/DataCards.vue';
 
 const userStore = useUserStore();
 const conceptStore = useConceptStore();
+const { isMobile } = useBreakpoint();
 const isViewer = computed(() => userStore.isViewer);
 const concepts = computed(() => conceptStore.concepts);
 const TYPE_NAMES = { TICKET: '客服工单', REQUIREMENT: '需求', CHANGE: '研发变更', TESTCASE: '测试用例', DEPLOY: '运维发布', ALERT: '危重预警', DISPOSAL: '处置单' };

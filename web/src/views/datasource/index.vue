@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <el-row :gutter="10" class="mb12">
-      <el-col v-for="d in dsList" :key="d.ds_code" :span="6">
+      <el-col v-for="d in dsList" :key="d.ds_code" :xs="12" :sm="12" :md="6">
         <el-card shadow="hover" :class="{ 'ds-active': curDs === d.ds_code, 'ds-card': true }" @click="selectDs(d.ds_code)">
           <div style="display:flex;justify-content:space-between;align-items:center">
             <div>
@@ -15,7 +15,7 @@
       </el-col>
     </el-row>
     <el-row :gutter="12">
-      <el-col :span="8">
+      <el-col :xs="24" :sm="24" :md="8">
         <el-card shadow="never">
           <template #header><b>物理表（{{ tables.length }}）</b></template>
           <el-input v-model="tableKw" size="small" placeholder="过滤表名" class="mb12" clearable />
@@ -26,7 +26,7 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="16">
+      <el-col :xs="24" :sm="24" :md="16">
         <el-card shadow="never">
           <template #header>
             <div class="card-header">
@@ -40,7 +40,32 @@
               </div>
             </div>
           </template>
-          <el-table v-if="curTable" :data="workbench" size="small" max-height="560">
+          <DataCards
+            v-if="isMobile && curTable"
+            :data="workbench"
+            title-key="column_name"
+            key-field="column_name"
+            :fields="[
+              { label: '类型', prop: 'data_type' },
+              { label: '当前映射', value: (row) => (row.mapping ? `${row.mapping.concept_code}.${row.mapping.attr_code}` : '未映射') },
+              { label: 'AI 建议', value: (row) => (row.suggestion?.conceptCode ? `${row.suggestion.conceptCode}.${row.suggestion.attrCode}（${Math.round(row.suggestion.confidence * 100)}%）` : (row.suggestion?.reason || '—')) },
+            ]"
+          >
+            <template #tags="{ row }">
+              <el-tag v-if="row.is_pk" size="small" type="danger">PK</el-tag>
+              <el-tag v-if="row.mapping" size="small" :type="row.mapping.status === 'ACTIVE' ? 'success' : row.mapping.status === 'PROPOSED' ? 'warning' : 'info'">
+                {{ { ACTIVE: '生效中', PROPOSED: '待生效', DEPRECATED: '已停用' }[row.mapping.status] }}
+              </el-tag>
+              <el-tag v-if="row.suggestion?.conceptCode" size="small" type="info">建议</el-tag>
+            </template>
+            <template #actions="{ row }">
+              <el-button size="small" text @click.stop="openEdit(row)">编辑映射</el-button>
+              <el-button v-if="row.mapping" size="small" text :type="row.mapping.status === 'ACTIVE' ? 'danger' : 'success'" :disabled="isViewer" @click.stop="toggleStatus(row)">
+                {{ row.mapping.status === 'ACTIVE' ? '停用' : '生效' }}
+              </el-button>
+            </template>
+          </DataCards>
+          <el-table v-else-if="curTable" :data="workbench" size="small" max-height="560">
             <el-table-column label="物理列" min-width="150">
               <template #default="{ row }">
                 <span class="mono">{{ row.column_name }}</span>
@@ -106,10 +131,13 @@ import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { listDatasources, scanDatasource, listTables, listColumns, listMappings, saveMappings, updateMapping, deleteMapping, transitionMapping, aiSuggest, conceptDetail } from '../../api';
 import { useConceptStore, useUserStore } from '../../store/user';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
 
 const route = useRoute();
 const conceptStore = useConceptStore();
 const userStore = useUserStore();
+const { isMobile } = useBreakpoint();
 const concepts = computed(() => conceptStore.concepts);
 const isViewer = computed(() => userStore.isViewer);
 

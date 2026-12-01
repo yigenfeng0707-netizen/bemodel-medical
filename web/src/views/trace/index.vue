@@ -1,13 +1,13 @@
 <template>
   <div class="page">
     <el-card shadow="never" class="mb12">
-      <div style="display:flex;gap:10px;align-items:center">
-        <el-select v-model="type" style="width:160px">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <el-select v-model="type" style="width:160px;max-width:100%">
           <el-option label="问数答案（QA）" value="QA" />
           <el-option label="概念（CONCEPT）" value="CONCEPT" />
           <el-option label="映射（MAPPING）" value="MAPPING" />
         </el-select>
-        <el-input v-model="key" :placeholder="keyPlaceholder" style="width:320px" @keyup.enter="query" />
+        <el-input v-model="key" :placeholder="keyPlaceholder" style="width:320px;max-width:100%" @keyup.enter="query" />
         <el-button type="primary" @click="query">查证据链</el-button>
       </div>
     </el-card>
@@ -58,6 +58,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.trace-summary { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+.trace-summary { display: flex; gap: 10px; align-items: center; font-size: 14px; flex-wrap: wrap; }
 .mb12 { margin-bottom: 12px; }
 </style>

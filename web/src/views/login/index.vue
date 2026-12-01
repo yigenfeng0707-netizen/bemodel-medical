@@ -94,8 +94,8 @@ async function doRegister() {
 </script>
 
 <style scoped>
-.login-bg { height: 100%; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #16222f 0%, #1d3a47 55%, #226b62 100%); }
-.login-card { width: 400px; border-radius: 16px; }
+.login-bg { height: 100%; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #16222f 0%, #1d3a47 55%, #226b62 100%); padding: 16px; }
+.login-card { width: 400px; max-width: 100%; border-radius: 16px; }
 .brand { display: flex; gap: 12px; align-items: center; margin-bottom: 20px; }
 .switch-line { margin-top: 12px; font-size: 12px; color: var(--text-3); text-align: center; }
 .demo-accounts { margin-top: 16px; font-size: 11px; color: var(--text-3); line-height: 1.8; }

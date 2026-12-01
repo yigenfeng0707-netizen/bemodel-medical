@@ -8,7 +8,31 @@
               <el-button type="primary" size="small" :disabled="isViewer" @click="uploadDlg = true">上传文档</el-button>
             </div>
           </template>
-          <el-table :data="docs" size="small">
+          <DataCards
+            v-if="isMobile"
+            :data="docs"
+            title-key="title"
+            key-field="id"
+            :fields="[
+              { label: '类型', prop: 'doc_type' },
+              { label: '版本', prop: 'version' },
+              { label: '片段', prop: 'chunk_count' },
+              { label: '负责人', prop: 'owner' },
+            ]"
+          >
+            <template #tags="{ row }">
+              <el-tag size="small" :type="docTag(row.status)">{{ docText(row.status) }}</el-tag>
+            </template>
+            <template #actions="{ row }">
+              <el-button size="small" text @click.stop="previewChunks(row)">片段</el-button>
+              <el-button v-if="row.status === 'DRAFT'" size="small" text type="primary" :disabled="isViewer" @click.stop="trDoc(row, 'REVIEW')">提交评审</el-button>
+              <el-button v-if="row.status === 'REVIEW'" size="small" text type="success" :disabled="!canReview" @click.stop="trDoc(row, 'PUBLISHED')">发布</el-button>
+              <el-button v-if="row.status === 'PUBLISHED'" size="small" text type="danger" :disabled="!canReview" @click.stop="trDoc(row, 'DEPRECATED')">停用</el-button>
+              <el-button v-if="row.status === 'DEPRECATED'" size="small" text :disabled="isViewer" @click.stop="trDoc(row, 'DRAFT')">恢复</el-button>
+              <el-button v-if="row.status !== 'PUBLISHED'" size="small" text type="danger" :disabled="isViewer" @click.stop="delDoc(row)">删除</el-button>
+            </template>
+          </DataCards>
+          <el-table v-else :data="docs" size="small">
             <el-table-column prop="title" label="标题" min-width="200" />
             <el-table-column prop="doc_type" label="类型" width="80" />
             <el-table-column label="状态" width="100">
@@ -37,7 +61,28 @@
               <el-button type="primary" size="small" :disabled="isViewer" @click="entryDlg = true">新增条目</el-button>
             </div>
           </template>
-          <el-table :data="entries" size="small">
+          <DataCards
+            v-if="isMobile"
+            :data="entries"
+            title-key="title"
+            key-field="id"
+            :fields="[
+              { label: '编码', prop: 'code' },
+              { label: '适用场景', prop: 'applies_to' },
+              { label: '版本', prop: 'version' },
+              { label: '负责人', prop: 'owner' },
+            ]"
+          >
+            <template #tags="{ row }">
+              <el-tag size="small" :type="docTag(row.status)">{{ docText(row.status) }}</el-tag>
+            </template>
+            <template #actions="{ row }">
+              <el-button size="small" text :disabled="isViewer" @click.stop="editEntry(row)">编辑</el-button>
+              <el-button v-if="row.status === 'DRAFT' || row.status === 'REVIEW'" size="small" text type="success" :disabled="!canReview" @click.stop="trEntry(row, 'PUBLISHED')">发布</el-button>
+              <el-button v-if="row.status === 'PUBLISHED'" size="small" text type="danger" :disabled="!canReview" @click.stop="trEntry(row, 'DEPRECATED')">停用</el-button>
+            </template>
+          </DataCards>
+          <el-table v-else :data="entries" size="small">
             <el-table-column prop="code" label="编码" width="260" class-name="mono" />
             <el-table-column prop="title" label="标题" min-width="160" />
             <el-table-column prop="applies_to" label="适用场景" width="180" />
@@ -94,8 +139,11 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { UploadFilled } from '@element-plus/icons-vue';
 import { listDocuments, uploadDocument, listChunks, transitionDocument, deleteDocument, listEntries, createEntry, updateEntry, transitionEntry } from '../../api';
 import { useUserStore } from '../../store/user';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
 
 const userStore = useUserStore();
+const { isMobile } = useBreakpoint();
 const isViewer = computed(() => userStore.isViewer);
 const canReview = computed(() => userStore.canReview);
 const tab = ref('doc');

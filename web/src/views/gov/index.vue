@@ -2,13 +2,34 @@
   <div class="page">
     <el-alert type="info" :closable="false" class="mb12" title="治理规则挂在本体概念上（GOV-001~012），探针直查业务库，差异落为可处置对象" />
     <el-row :gutter="12" class="mb12">
-      <el-col :span="6" v-for="s in statCards" :key="s.label">
+      <el-col :xs="12" :sm="12" :md="6" v-for="s in statCards" :key="s.label">
         <el-card shadow="never" class="stat-card"><div class="stat-num" :style="{ color: s.color }">{{ s.value }}</div><div class="stat-label">{{ s.label }}</div></el-card>
       </el-col>
     </el-row>
     <el-card shadow="never" class="mb12">
       <template #header><div class="card-header"><b>表治理清单</b><el-button type="primary" size="small" :loading="scanning" :disabled="isViewer" @click="doScan">执行扫描</el-button></div></template>
-      <el-table :data="tables" size="small" max-height="360">
+      <DataCards
+        v-if="isMobile"
+        :data="tables"
+        title-key="dsCode"
+        key-field="tableName"
+        :fields="[
+          { label: '数据量', prop: 'rowCount' },
+          { label: '责任域', prop: 'domain' },
+          { label: '未处理问题', prop: 'issueCount' },
+        ]"
+      >
+        <template #tags="{ row }">
+          <el-tag size="small" :type="row.issueCount ? 'warning' : 'success'">{{ row.issueCount ? '良' : '优' }}</el-tag>
+        </template>
+        <template #title="{ row }">
+          <span class="mono">{{ row.dsCode }}.{{ row.tableName }}</span>
+        </template>
+        <template #actions="{ row }">
+          <el-progress :percentage="row.coverage" :stroke-width="8" />
+        </template>
+      </DataCards>
+      <el-table v-else :data="tables" size="small" max-height="360">
         <el-table-column label="库.表" min-width="220"><template #default="{ row }"><span class="mono">{{ row.dsCode }}.{{ row.tableName }}</span></template></el-table-column>
         <el-table-column prop="rowCount" label="数据量" width="90" />
         <el-table-column label="映射覆盖" min-width="160">
@@ -21,7 +42,31 @@
     </el-card>
     <el-card shadow="never">
       <template #header><b>问题清单（最近一次扫描：{{ lastScan ? `${lastScan.rule_count} 规则 / 命中 ${lastScan.issue_count} / 质量分 ${lastScan.quality_score}` : '未执行' }}）</b></template>
-      <el-table :data="issues" size="small">
+      <DataCards
+        v-if="isMobile"
+        :data="issues"
+        title-key="rule_name"
+        key-field="id"
+        :fields="[
+          { label: '规则编码', prop: 'rule_code' },
+          { label: '概念', prop: 'concept_code' },
+          { label: '类型', prop: 'rule_type' },
+          { label: '库表', value: (row) => `${row.ds_code}.${row.table_name}` },
+          { label: '命中数', prop: 'hit_count' },
+        ]"
+      >
+        <template #tags="{ row }">
+          <el-tag size="small" :type="row.severity === '高' ? 'danger' : row.severity === '中' ? 'warning' : 'info'">{{ row.severity }}</el-tag>
+          <el-tag size="small" :type="row.status === '未处理' ? 'danger' : 'success'">{{ row.status }}</el-tag>
+        </template>
+        <template #actions="{ row }">
+          <template v-if="row.status === '未处理'">
+            <el-button size="small" text type="primary" :disabled="isViewer" @click.stop="toTicket(row)">转AI客服工单</el-button>
+            <el-button size="small" text :disabled="isViewer" @click.stop="resolve(row)">标记已处理</el-button>
+          </template>
+        </template>
+      </DataCards>
+      <el-table v-else :data="issues" size="small">
         <el-table-column type="expand">
           <template #default="{ row }">
             <pre class="json-block">{{ pretty(row.sample_json) }}</pre>
@@ -52,9 +97,12 @@ import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { govOverview, govTables, govIssues, runGovScan, resolveIssue, issueToTicket } from '../../api';
 import { useUserStore } from '../../store/user';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
 
 const router = useRouter();
 const userStore = useUserStore();
+const { isMobile } = useBreakpoint();
 const isViewer = computed(() => userStore.isViewer);
 const overview = ref({}); const tables = ref([]); const issues = ref([]); const scanning = ref(false);
 const lastScan = computed(() => overview.value.lastScan);

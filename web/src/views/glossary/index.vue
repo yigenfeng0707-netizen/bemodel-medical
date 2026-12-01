@@ -24,7 +24,26 @@
               <el-button size="small" :disabled="isViewer" @click="termDlg = true">新增术语</el-button>
             </div>
           </template>
-          <el-table :data="pagedTerms" size="small">
+          <DataCards
+            v-if="isMobile"
+            :data="pagedTerms"
+            title-key="term"
+            key-field="id"
+            :fields="[
+              { label: '来源', prop: 'source_product' },
+              { label: '编码体系', prop: 'code_system' },
+              { label: '标准编码', prop: 'standard_code' },
+              { label: '所属概念', prop: 'concept_code' },
+            ]"
+          >
+            <template #tags="{ row }">
+              <el-tag size="small" :type="row.term_type === 'STANDARD' ? 'success' : 'info'">{{ row.term_type }}</el-tag>
+            </template>
+            <template #actions="{ row }">
+              <el-button size="small" text type="danger" :disabled="isViewer" @click.stop="delTerm(row)">删除</el-button>
+            </template>
+          </DataCards>
+          <el-table v-else :data="pagedTerms" size="small">
             <el-table-column prop="term" label="术语" width="140" />
             <el-table-column prop="source_product" label="来源" width="120" />
             <el-table-column label="类型" width="90"><template #default="{ row }"><el-tag size="small" :type="row.term_type === 'STANDARD' ? 'success' : 'info'">{{ row.term_type }}</el-tag></template></el-table-column>
@@ -50,7 +69,7 @@
             </div>
           </template>
           <el-row :gutter="12">
-            <el-col v-for="m in metrics" :key="m.id" :span="8">
+            <el-col v-for="m in metrics" :key="m.id" :xs="24" :sm="12" :md="8">
               <el-card shadow="hover" class="metric-card mb12">
                 <div style="display:flex;justify-content:space-between">
                   <b>{{ m.name }}</b>
@@ -82,7 +101,7 @@
             </div>
           </template>
           <el-row :gutter="12">
-            <el-col v-for="g in recGroups" :key="g.group_code" :span="12">
+            <el-col v-for="g in recGroups" :key="g.group_code" :xs="24" :sm="12" :md="12">
               <el-card shadow="hover" class="mb12">
                 <div style="display:flex;justify-content:space-between;align-items:center">
                   <b>{{ g.name }}</b>
@@ -176,11 +195,11 @@
 
     <el-dialog v-model="compareDlg" title="直连数据库方式 vs 本体平台方式" width="920px">
       <el-row :gutter="12" v-if="compareData">
-        <el-col :span="12">
+        <el-col :xs="24" :sm="24" :md="12">
           <b>直连数据库（土办法）</b>
           <pre class="json-block">{{ JSON.stringify(compareData.direct, null, 2) }}</pre>
         </el-col>
-        <el-col :span="12">
+        <el-col :xs="24" :sm="24" :md="12">
           <b>本体平台</b>
           <div>口径卡 + 运行差额 + 归因桶 + 裁决留痕（对账组对象）</div>
           <div style="margin-top:8px;font-size:12px;color:var(--text-3)">同一张口径卡，谁在读：{{ (compareData.platform?.reusedBy || []).join('、') }}</div>
@@ -198,9 +217,12 @@ import {
   listReconcile, runReconcile, createReconcile, claimReconcile, resolveReconcile, compareReconcile, listDatasources,
 } from '../../api';
 import { useUserStore, useConceptStore } from '../../store/user';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
 
 const userStore = useUserStore();
 const conceptStore = useConceptStore();
+const { isMobile } = useBreakpoint();
 const isViewer = computed(() => userStore.isViewer);
 const tab = ref('term');
 const q = ref(''); const searchResult = ref(null);

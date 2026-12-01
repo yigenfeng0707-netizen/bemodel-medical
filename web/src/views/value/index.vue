@@ -5,7 +5,7 @@
     <el-card shadow="never" class="mb12">
       <template #header><b>MCP 开放（只读端点）</b></template>
       <div class="mono mb12" style="background:#f8fafc;padding:10px;border-radius:8px">claude mcp add --transport http bemodel http://localhost:18080/mcp</div>
-      <div style="display:flex;gap:12px">
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
         <el-tag>ask_data_question：把中文数据问题交给语义层</el-tag>
         <el-tag type="success">get_metric_card：取口径卡并探针实测</el-tag>
         <el-tag type="warning">演示期未启用鉴权</el-tag>
@@ -18,7 +18,7 @@
       <span style="font-size:13px;color:var(--text-2)">施加"库存断供"扰动，沿本体关系观察波及链与前后对比（演示数据，不碰真实库）。</span>
     </el-card>
     <el-row :gutter="12">
-      <el-col v-for="e in data.experiments || []" :key="e.key" :span="12">
+      <el-col v-for="e in data.experiments || []" :key="e.key" :xs="24" :sm="12" :md="12">
         <el-card shadow="hover" class="mb12">
           <b>{{ e.title }}</b>
           <div class="q-line">「{{ e.question }}」</div>

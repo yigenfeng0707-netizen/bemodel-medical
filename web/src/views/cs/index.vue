@@ -32,7 +32,7 @@
     </el-card>
 
     <el-row :gutter="12">
-      <el-col :span="7">
+      <el-col :xs="24" :sm="24" :md="7">
         <el-card shadow="never">
           <template #header>
             <div class="card-header"><b>客服工单</b><el-button size="small" @click="autoTicketGen">异常检测转工单</el-button></div>
@@ -48,10 +48,10 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="17">
+      <el-col :xs="24" :sm="24" :md="17">
         <el-card shadow="never" v-if="curTicket">
           <template #header><b>工单详情与 AI 诊断</b></template>
-          <el-descriptions :column="2" size="small" border class="mb12">
+          <el-descriptions :column="isMobile ? 1 : 2" size="small" border class="mb12">
             <el-descriptions-item label="单号">{{ curTicket.ref_no }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ curTicket.status }}</el-descriptions-item>
             <el-descriptions-item label="标题" :span="2">{{ curTicket.title }}</el-descriptions-item>
@@ -90,8 +90,26 @@
       </el-col>
     </el-row>
 
-    <el-dialog v-model="reconDlg" title="跨库核对差异登记（六语义档）" width="880px">
-      <el-table :data="reconDiffs" size="small" max-height="480">
+    <el-dialog v-model="reconDlg" title="跨库核对差异登记（六语义档）" :width="isMobile ? '94%' : '880px'">
+      <DataCards
+        v-if="isMobile"
+        :data="reconDiffs"
+        title-key="state_code"
+        key-field="patient_no"
+        :fields="[
+          { label: '向', prop: 'direction' },
+          { label: '患者/单据', prop: 'patient_no' },
+          { label: '医嘱', prop: 'order_id' },
+          { label: '项目', prop: 'item_name' },
+          { label: '归因', prop: 'attribution' },
+          { label: '建议动作', prop: 'suggested_action' },
+        ]"
+      >
+        <template #tags="{ row }">
+          <el-tag size="small" :type="{ VIOLATION: 'danger', WATCH: 'warning', NORMAL: 'info' }[row.severity]">{{ row.severity }}</el-tag>
+        </template>
+      </DataCards>
+      <el-table v-else :data="reconDiffs" size="small" max-height="480">
         <el-table-column prop="direction" label="向" width="60" />
         <el-table-column label="语义档" min-width="200">
           <template #default="{ row }">
@@ -116,8 +134,11 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   listTickets, ticketDiagnosis, refundTicket, ticketReply, askCs, listReconDiffs, submitCsFeedback, autoTicket, listClarify,
 } from '../../api';
+import { useBreakpoint } from '../../composables/useBreakpoint';
+import DataCards from '../../components/DataCards.vue';
 
 const route = useRoute();
+const { isMobile } = useBreakpoint();
 const question = ref('');
 const asking = ref(false);
 const lastAnswer = ref(null);

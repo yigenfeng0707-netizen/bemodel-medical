@@ -25,3 +25,28 @@
   --el-color-primary-light-9: #e6f2f0;
   --el-color-primary-dark-2: #246e64;
 }
+
+/* ---- 响应式令牌：断点 <768 手机 / 768-991 平板 / >=992 电脑 ---- */
+@media (max-width: 767px) {
+  :root {
+    --sidebar-width: 0px;
+    --topbar-height: 52px;
+    --page-pad-x: 10px;
+    --page-pad-y: 12px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 991px) {
+  :root {
+    --sidebar-width: 64px;
+    --page-pad-x: 16px;
+    --page-pad-y: 16px;
+  }
+}
+
+@media (min-width: 992px) {
+  :root {
+    --page-pad-x: 24px;
+    --page-pad-y: 20px;
+  }
+}

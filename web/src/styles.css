@@ -4,6 +4,7 @@ body {
   font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
   color: var(--text-1);
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 .page { padding: 4px; }
 .page-header { margin-bottom: 16px; }
@@ -18,3 +19,44 @@ pre.sql-block, pre.json-block, pre.payload-block {
 .mono { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 12px; }
 .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--success); margin-right: 6px; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); }
 .bm-avatar { background: linear-gradient(135deg, var(--primary), var(--primary-light)); color: #fff; font-weight: 600; }
+
+/* ============================================================
+   平板（768 ~ 991）：侧栏收成图标栏，内容留白收紧
+   ============================================================ */
+@media (min-width: 768px) and (max-width: 991px) {
+  .page-title { font-size: 18px; }
+}
+
+/* ============================================================
+   手机（< 768）：弹窗/抽屉全屏化、表格紧凑、触控尺寸放大
+   ============================================================ */
+@media (max-width: 767px) {
+  .page { padding: 0; }
+  .page-title { font-size: 17px; }
+  .page-subtitle { font-size: 11px; }
+  .card-header { flex-wrap: wrap; gap: 8px; }
+
+  /* 弹窗宽度跟随屏幕，避免固定 px 宽度撑破视口 */
+  .el-dialog { width: 94% !important; margin-top: 6vh !important; }
+  .el-message-box { width: 92% !important; max-width: 92vw; }
+  .el-overlay-dialog { overflow-y: auto; }
+
+  /* 表格在小屏压缩字号与行高 */
+  .el-table { font-size: 12px; }
+  .el-table .cell { line-height: 1.5; }
+
+  /* 触控目标不小于 30px */
+  .el-button--small { min-height: 30px; }
+  .el-button--small > span { padding: 0 8px; }
+
+  /* 表单标签让位给输入框 */
+  .el-form-item__label { font-size: 12px; }
+
+  /* 分页器在窄屏换行 */
+  .el-pagination { flex-wrap: wrap; gap: 4px; }
+}
+
+/* 触屏设备：去掉 hover 粘连，滚动更跟手 */
+@media (hover: none) {
+  .el-table__row { cursor: default; }
+}
