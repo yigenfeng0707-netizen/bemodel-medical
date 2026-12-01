@@ -5,6 +5,22 @@
 #   2) 外部托管 PG（PG_HOST 指向 Neon/RDS 等）——数据跨部署持久化
 set -e
 
+# ---------- 载入 CI 注入的运行时配置（/app/server/.env）----------
+# 只补充当前未设置的变量，不覆盖容器真实环境变量（平台 Secrets / docker compose 优先级更高）。
+# 必须在下面的 PG_* 默认值之前载入，否则 .env 里的 PG_HOST 会被默认值遮蔽导致误走本地自举。
+if [ -f /app/server/.env ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|\#*) continue ;; esac
+    key=${line%%=*}
+    val=${line#*=}
+    key=$(printf '%s' "$key" | tr -d '[:space:]')
+    case "$key" in ''|*[!A-Za-z0-9_]*) continue ;; esac
+    val=${val%\"}; val=${val#\"}; val=${val%\'}; val=${val#\'}
+    if [ -z "${!key:-}" ]; then export "$key=$val"; fi
+  done < /app/server/.env
+  echo "[BeModel] 已载入 server/.env 运行时配置"
+fi
+
 PG_USER=${PG_USER:-bemodel}
 PG_PASSWORD=${PG_PASSWORD:-bemodel}
 PG_HOST=${PG_HOST:-127.0.0.1}

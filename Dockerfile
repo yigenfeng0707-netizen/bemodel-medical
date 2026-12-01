@@ -42,14 +42,12 @@ RUN mkdir -p /app/embed/model/bge-small-zh-v1.5/onnx \
 COPY server/docker/entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 
+# 注意：不要在此处设置 PG_HOST/PG_PORT/PG_USER/PG_PASSWORD 默认值——
+# 镜像 ENV 会遮蔽 CI 注入的 server/.env（dotenv 不覆盖已存在变量），导致外部 PG 配置失效。
+# 相关默认值由 entrypoint.sh 在载入 .env 之后兜底。
 ENV NODE_ENV=production \
     PORT=7860 \
     HOST=0.0.0.0 \
-    PG_HOST=127.0.0.1 \
-    PG_PORT=5432 \
-    PG_USER=bemodel \
-    PG_PASSWORD=bemodel \
-    PG_PLATFORM_DB=bemodel_platform \
     WEB_DIST=/app/web/dist \
     EMBEDDING_BASE_URL=http://127.0.0.1:11435/v1 \
     EMBEDDING_MODEL=bge-small-zh-v1.5 \
