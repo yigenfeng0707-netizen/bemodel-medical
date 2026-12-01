@@ -104,6 +104,26 @@ export function chunkText(text, size = config.chunk.size, overlap = config.chunk
 }
 
 // ==================== 向量化（OpenAI 兼容 /embeddings；任何失败返回空数组降级） ====================
+// 向量端点就绪探测：短超时探活，端点不可达时启动流程直接跳过向量补齐，
+// 避免 EMBEDDING_TIMEOUT_MS 较大时把服务启动拖成分钟级（不可达≠超时配置错）。
+export async function embeddingEndpointReachable(timeoutMs = 3000) {
+  const ep = config.embedding;
+  if (!ep.baseUrl) return false;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.min(timeoutMs, ep.timeoutMs));
+    const resp = await fetch(ep.baseUrl.replace(/\/+$/, '') + '/models', {
+      method: 'GET',
+      headers: ep.apiKey ? { Authorization: `Bearer ${ep.apiKey}` } : {},
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function embed(texts, callType = 'EMBED_INGEST') {
   const ep = config.embedding;
   if (!ep.baseUrl) return [];
