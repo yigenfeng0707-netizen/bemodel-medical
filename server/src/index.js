@@ -98,6 +98,8 @@ setInterval(() => {
 }, config.inspectIntervalMs);
 
 // ---------- 审计日志保留策略（每日清理，启动即执行，对应清单 P1-8 运维项） ----------
+// 注意：必须等 ensureDatabases/initSchema 之后再执行——外部托管 PG（Neon/RDS）首次部署时平台库尚不存在，
+// 提前清理只会得到「database does not exist」的误导性错误日志。
 const { cleanupLoginAudit } = await import('./auth.js');
 async function runAuditCleanup() {
   try {
@@ -105,8 +107,6 @@ async function runAuditCleanup() {
     if (deleted) console.log(`[BeModel] 审计日志清理完成：删除 ${deleted} 条超过 ${config.auditRetentionDays} 天的记录`);
   } catch (e) { console.error('[BeModel] 审计日志清理失败', e.message); }
 }
-await runAuditCleanup();
-setInterval(runAuditCleanup, 24 * 3600 * 1000);
 
 // ---------- 启动流程（异步：建库 → 建表 → 播种 → 监听） ----------
 async function bootstrap() {
@@ -115,6 +115,10 @@ async function bootstrap() {
   // 2. 平台元数据库建表
   await platform.initSchema();
   console.log('[BeModel] 平台元数据库表结构已就绪');
+
+  // 2.5 审计日志保留策略：建表后才可清理，并启动每日定时任务
+  await runAuditCleanup();
+  setInterval(runAuditCleanup, 24 * 3600 * 1000);
 
   // 3. 播种（确定性 + 幂等）；演示种子与演示账号仅开发环境执行，生产走独立初始化
   if (!config.isProd) {
