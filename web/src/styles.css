@@ -64,3 +64,41 @@ pre.sql-block, pre.json-block, pre.payload-block {
 @media (hover: none) {
   .el-table__row { cursor: default; }
 }
+
+/* ============================================================
+   生产级：动态视口高度 + 安全区
+   100vh 在移动端浏览器地址栏收放时是「最大视口」，滚动会跳动；
+   100dvh 跟随真实可视区。不支持 dvh 的浏览器自动回落到 vh。
+   ============================================================ */
+.app-shell { height: 100vh; height: 100dvh; }
+
+/* 刘海屏/底部手势条避让 */
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+/* ============================================================
+   生产级：触控目标尺寸（WCAG 2.5.5）
+   pointer:coarse 精确命中触屏设备，桌面端不受影响。
+   ============================================================ */
+@media (pointer: coarse) and (max-width: 991px) {
+  .el-button { min-height: 44px; }
+  .el-button--small { min-height: 40px; }
+  .el-radio-button__inner { padding: 10px 14px; }
+  .el-menu-item { height: 48px; line-height: 48px; }
+  .el-checkbox { min-height: 32px; }
+  .el-checkbox__label { padding-left: 8px; }
+  .el-pagination button, .el-pager li { min-width: 36px; min-height: 36px; }
+}
+
+/* ============================================================
+   生产级：尊重系统的「减少动态效果」偏好
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -94,7 +94,12 @@ async function doRegister() {
 </script>
 
 <style scoped>
-.login-bg { height: 100%; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #16222f 0%, #1d3a47 55%, #226b62 100%); padding: 16px; }
+.login-bg {
+  min-height: 100vh; min-height: 100dvh;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, #16222f 0%, #1d3a47 55%, #226b62 100%);
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+}
 .login-card { width: 400px; max-width: 100%; border-radius: 16px; }
 .brand { display: flex; gap: 12px; align-items: center; margin-bottom: 20px; }
 .switch-line { margin-top: 12px; font-size: 12px; color: var(--text-3); text-align: center; }

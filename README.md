@@ -85,12 +85,60 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：CI 内 `npm ci && npm ru
 ## 测试（node:test + PostgreSQL）
 
 ```bash
-cd server && npm test   # 110 个测试，需可连接的 PostgreSQL（PG_HOST/PG_PORT/PG_USER/PG_PASSWORD）
+cd server && npm test   # 141 个测试，需可连接的 PostgreSQL（PG_HOST/PG_PORT/PG_USER/PG_PASSWORD）
 ```
 
 - 测试按套件通过 `DATA_DIR` 追加库名后缀（如 `bemodel_platform_data_test_xxx`），自动建库建表、互不污染，可重复运行。
 - 并行套件会占用较多连接，PG 建议 `max_connections ≥ 200`（本地验证使用 400）。
-- 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
+  **建议加 `--test-concurrency=2`**，否则并行跑会撞 PG 连接上限（错误 53300）。
+- 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
+
+## 前端：三端适配与生产验收
+
+前端（`web/`）是**同一套代码服务手机 / 平板 / 电脑**的，不靠 UA 判断，也不做三套模板。
+
+### 断点约定（沿用 Element Plus 原生语义）
+
+| 档位 | 视口 | 侧栏 | 栅格 | 宽表 |
+|---|---|---|---|---|
+| 手机 | < 768px | 抽屉导航（78% 宽） | 单列 `:xs="24"` | 转卡片列表 |
+| 平板 | 768 ~ 991px | 64px 图标栏 | 折半 `:sm="12"`（主从布局纵向堆叠） | 保持表格 |
+| 电脑 | ≥ 992px | 240px 完整侧栏 | 原样 `:md="N"` | 保持表格 |
+
+断点状态集中在 `web/src/composables/useBreakpoint.js`（全局单例，组件共享）；
+侧栏在 `web/src/layout/SideMenu.vue`；手机端卡片列表组件为 `web/src/components/DataCards.vue`。
+
+### 生产化要点
+
+- **动态视口高度**：布局用 `100dvh`（不支持则回落 `100vh`），避免移动端地址栏收放导致跳动。
+- **安全区避让**：顶栏/输入栏/底部分页用 `env(safe-area-inset-*)` 避让刘海屏与手势条。
+- **触控目标**：触屏设备（`pointer: coarse`）下按钮 ≥44px、小按钮 ≥40px、菜单项 48px（WCAG 2.5.5）。
+- **动效降级**：遵循系统 `prefers-reduced-motion`，ECharts 动画同步关闭。
+- **无障碍**：图标按钮带 `aria-label`，手机端可点卡片支持键盘（`role="button"` + Enter/Space）。
+- **按需引入**：Element Plus 只注册真实使用的组件、ECharts 只引入关系图所需模块，首屏 JS+CSS **831.6KB → 507KB（gzip）**。
+  > Element Plus 中 `ElAside/ElHeader/ElMain/ElCheckboxGroup/ElCollapseItem/ElDescriptionsItem/ElDropdownItem/ElDropdownMenu/ElFormItem/ElMenuItem/ElOption/ElRadioButton/ElRadioGroup/ElStep/ElTabPane/ElTableColumn/ElTimelineItem` 是 `withNoopInstall`（install 为空函数），必须由父组件连带注册；漏注册时 Vue 会渲染成 `<el-xxx>` 原生标签。
+
+### 静态资源压缩与缓存（生产形态）
+
+生产是「后端同端口托管前端静态资源」，前面**没有 nginx 做 gzip**，因此：
+
+- `npm run build` 会接着跑 `web/scripts/precompress.mjs`，为产物生成 `.br` / `.gz` 副本；
+- 服务端按 `Accept-Encoding` 优先返回 `.br`，其次 `.gz`，都不可用时回落原文件；
+- `/assets/*`（内容哈希文件名）→ `Cache-Control: public, max-age=31536000, immutable`；`index.html` → `no-cache`。
+
+实测：主 JS 622KB → **181KB（brotli，-71%）**，主 CSS 365KB → **38KB（-90%）**；复访命中 immutable 缓存后传输量为 0。
+
+### 响应式回归验收（CI 可用）
+
+```bash
+cd web && npm i -D playwright && npx playwright install chromium
+cd web && npm run dev            # 另开终端
+cd web && npm run test:responsive # 18 路由 × 3 档视口 = 54 项检查
+```
+
+检查项：页面级横向溢出、越界元素（已排除 Element Plus 自管的 transform 滚动容器，避免误报）、
+未注册组件、页面空白、控制台错误。任一不通过退出码为 1。
+截图与度量报告输出到 `web/test/responsive/report/`（不入库）。
 
 ## LLM 配置（server/.env，已接实测可用源）
 
