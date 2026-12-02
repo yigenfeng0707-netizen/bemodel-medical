@@ -140,6 +140,83 @@ cd web && npm run test:responsive # 18 路由 × 3 档视口 = 54 项检查
 未注册组件、页面空白、控制台错误。任一不通过退出码为 1。
 截图与度量报告输出到 `web/test/responsive/report/`（不入库）。
 
+## 生产验收（实测记录）
+
+以下均为**真实执行**结果，非推演。容器验证使用项目自身的 `Dockerfile` 与 `docker-compose.yml` 同款环境变量。
+
+### 1. 镜像构建与运行（DockerEngine / WSL2）
+
+```bash
+wsl -d DockerEngine -- docker build -t bemodel:latest /mnt/d/Apps/本体bemodel医疗
+wsl -d DockerEngine -- docker run -d --name bemodel-prod -p 17860:7860 --env-file <env> bemodel:latest
+```
+
+| 项 | 实测值 |
+|---|---|
+| 镜像构建 | 成功（含 bge-small-zh-v1.5 ONNX 模型下载 23MB） |
+| 镜像体积 | 1.13GB |
+| 容器内 PG 自举 | 通过（initdb → 九库 → 建表 → 播种） |
+| 内置向量服务 | `/health` 200，`/v1/embeddings` 返回真实 512 维向量 |
+| 向量补齐 | **6 / 6 分块已向量化**（探活命中内置端点，未走降级） |
+| 后端就绪耗时 | 19~20s |
+| 本体规模 | 44 概念 / 38 关系 / 12 规则 |
+
+### 2. 静态资源（容器内实测）
+
+| 项 | 实测值 |
+|---|---|
+| `Content-Encoding` | `br`（协商 gzip 时为 `gzip`） |
+| `Cache-Control` | `/assets/*` → `public, max-age=31536000, immutable`；`index.html` → `no-cache` |
+| 主 JS 传输量 | 622,624 → **180,965**（brotli，−71%）／212,533（gzip） |
+| 预压缩产物 | 镜像内 27 个 `.br` + 27 个 `.gz` |
+| SPA 深链回退 | `/ontology?concept=X` → 200 |
+
+### 3. 生产账号供给（生产模式不播种演示账号）
+
+生产容器**不含任何默认账号**（`admin123` 等仅本地复现环境有），账号必须由 `SECURITY_CREATE_USERS`
+（UPSERT，Secret 为真相源）在每次启动时对齐：
+
+```
+[BeModel][security] 已创建/对齐账号：opsadmin（ADMIN）
+[BeModel][security] 当前账号：opsadmin(ADMIN)
+```
+
+容器内 `admin/admin123` 登录被正确拒绝（`{"code":500,"msg":"用户名或密码错误"}`）——这是安全默认，不是缺陷。
+
+### 4. UI 冒烟（容器实际服务，12 条路由）
+
+| 项 | 实测值 |
+|---|---|
+| 登录 | 成功（用 `SECURITY_CREATE_USERS` 注入的账号） |
+| 横向溢出 | 0（全部路由） |
+| 未注册组件 | 0 |
+| 控制台错误 | 0 |
+
+### 5. CI 等价构建（node:22 官方容器，原生文件系统）
+
+```bash
+docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web /app/web && cd /app/web && npm ci && npm run build && ...'
+```
+
+| CI 断言 | 结果 |
+|---|---|
+| `npm ci` | OK |
+| `npm run build`（含预压缩） | OK，27 个文件 1683.5KB → 422.7KB（−74.9%） |
+| `grep -q "X-Token" dist/assets/*.js` | PASS |
+| 演示口令泄漏检查 | PASS |
+| 入口文件名 | 与本地构建一致（构建可复现） |
+
+> 预压缩产物为 `.js.br` / `.js.gz`，不匹配 `dist/assets/*.js` glob，**不影响 CI 的 X-Token 与口令泄漏断言**。
+
+### 6. 已知环境约束（非代码缺陷）
+
+- **WSL 发行版无 systemd**：`wsl.exe` 会话结束即发行版停机，容器随之被杀（退出码 255，日志无异常）。
+  需在会话内完成校验，或用常驻会话保持发行版存活。
+- **Windows 目录挂载不支持 npm 的 unlink 语义**：在 `/mnt/d/...` 上跑 `npm ci` 会报 `EIO`；
+  CI 的 ubuntu-latest 为原生 ext4，不受影响。
+- **本地 `.env` 的 `EMBEDDING_BASE_URL` 指向未运行的 Ollama**：启动不再被拖死（探活降级为关键词检索）；
+  镜像内用的是内置 11435 端点，向量能力正常。
+
 ## LLM 配置（server/.env，已接实测可用源）
 
 当前主备（均为推理模型，单次 25~60s，链路全程 1~3 分钟属正常）：
