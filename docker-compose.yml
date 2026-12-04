@@ -30,10 +30,12 @@ services:
       LLM_BACKUP_BASE_URL: ${LLM_BACKUP_BASE_URL:-}
       LLM_BACKUP_API_KEY: ${LLM_BACKUP_API_KEY:-}
       LLM_BACKUP_MODEL: ${LLM_BACKUP_MODEL:-}
-      # ---------- 向量化 ----------
-      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://localhost:11434/v1}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
+      # ---------- 向量化（默认值须与 Dockerfile ENV 的内置向量服务一致）----------
+      # compose 的 environment 会盖掉镜像 ENV：这里若留外部端点旧值，容器会探活失败并跳过向量补齐
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://127.0.0.1:11435/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-small-zh-v1.5}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_TIMEOUT_MS: ${EMBEDDING_TIMEOUT_MS:-20000}
       # ---------- 前端静态资源 ----------
       WEB_DIST: /app/web/dist
       # ---------- 跨域 ----------
