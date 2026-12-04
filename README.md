@@ -222,6 +222,9 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
   镜像内用的是内置 11435 端点，向量能力正常。
 - **魔搭网关拒绝 HEAD 请求**：`*.ms.show` 入口对任何路径的 HEAD 一律 403（`X-Fc-Error-Type: FCCommonError`，
   响应里没有应用层的 helmet 头，说明请求未到达应用）。浏览器加载静态资源只用 GET，功能不受影响；探活请用 GET。
+- **魔搭网关先行处理 `..` 段路径**：明文与 `%2e` 编码写法在到达应用前即被网关规范化（越出根路径直接 400；
+  如 `/ontology/../api/health` 实际命中的是健康检查），带反斜杠的写法（`..%5c`）原样到达应用，由 `static.js` 的守卫返回 403。
+  线上探测 `..` 路径看到 200 / 400 不代表守卫失效，应用层行为以单测与容器实测为准。
 
 ### 7. 静态资源托管修复前后对比（容器实测，2026-12-05）
 
@@ -238,6 +241,16 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
 | 容器内 HEAD 请求 | 200 | 200（线上的 HEAD 403 来自魔搭网关，见第 6 节） |
 
 > 旧实现的越界检查是 `startsWith(root)` 字符串前缀比较，会放行 `dist-evil` 这类同前缀兄弟目录；生产镜像内 `/app/web/` 下只有 `dist`，未被实际利用，属纵深防御加固。
+
+线上复验（部署 `6d83e22` 后实测）：
+
+- 仅 gzip 协商：主 JS、懒加载分块、主 CSS 均为 `Content-Encoding: gzip`，解码后与本地构建一致；`Vary: Origin, Accept-Encoding`。
+- 真实浏览器（Edge 158，经魔搭 wrapper 的 iframe）：默认编码下 51 个 `/assets` 请求全部 200（`br` 39、未压缩 12）；
+  强制 `Accept-Encoding: gzip` 时为 `gzip` 39、未压缩 12，以只读账号登录后 4 条懒加载路由均正常渲染。
+- `..` 段路径：明文与 `%2e` 编码写法被网关先行处理（见第 6 节），反斜杠写法到达应用返回 403；均未泄露。
+
+> CI 的 wait 步只比对前端入口 hash：纯后端改动的入口 hash 不变，旧实例会立刻满足条件，CI 在平台重建镜像期间即报成功
+> （本次 CI 约 2 分钟转绿，线上约 6 分钟后才切换）。这类改动上线与否须另行轮询「本次改动的特征响应」，不能以 CI 绿为准。
 
 ## LLM 配置（server/.env，已接实测可用源）
 
