@@ -19,6 +19,7 @@ _reference/
 .edge-profile/
 .screenshots/
 .zcode/
+.tmp-verify/
 .dockerignore
 docker-compose.yml
 README.md
