@@ -85,13 +85,13 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：CI 内 `npm ci && npm ru
 ## 测试（node:test + PostgreSQL）
 
 ```bash
-cd server && npm test   # 141 个测试，需可连接的 PostgreSQL（PG_HOST/PG_PORT/PG_USER/PG_PASSWORD）
+cd server && npm test   # 151 个测试，需可连接的 PostgreSQL（PG_HOST/PG_PORT/PG_USER/PG_PASSWORD）
 ```
 
 - 测试按套件通过 `DATA_DIR` 追加库名后缀（如 `bemodel_platform_data_test_xxx`），自动建库建表、互不污染，可重复运行。
 - 并行套件会占用较多连接，PG 建议 `max_connections ≥ 200`（本地验证使用 400）。
   **建议加 `--test-concurrency=2`**，否则并行跑会撞 PG 连接上限（错误 53300）。
-- 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
+- 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、静态资源托管回归（预压缩协商 / `Vary` 合并 / 缓存策略 / `..` 路径 403 / SPA 回退，`test/staticAssets.test.js`）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
 
 ## 前端：三端适配与生产验收
 
@@ -123,8 +123,11 @@ cd server && npm test   # 141 个测试，需可连接的 PostgreSQL（PG_HOST/P
 生产是「后端同端口托管前端静态资源」，前面**没有 nginx 做 gzip**，因此：
 
 - `npm run build` 会接着跑 `web/scripts/precompress.mjs`，为产物生成 `.br` / `.gz` 副本；
-- 服务端按 `Accept-Encoding` 优先返回 `.br`，其次 `.gz`，都不可用时回落原文件；
-- `/assets/*`（内容哈希文件名）→ `Cache-Control: public, max-age=31536000, immutable`；`index.html` → `no-cache`。
+- 服务端（`server/src/static.js` 的 `mountFrontend`，挂在全部 API 路由之后）按 `Accept-Encoding` 优先返回 `.br`，其次 `.gz`，都不可用时回落原文件；
+  `.gz` 副本以标准编码名 `Content-Encoding: gzip` 返回（早期版本误标为 `gz`，仅支持 gzip 的客户端无法解码）；
+- `/assets/*`（内容哈希文件名）→ `Cache-Control: public, max-age=31536000, immutable`；`index.html` → `no-cache`；
+- `Vary` 只追加不覆盖：静态资源响应同时带 `Vary: Origin, Accept-Encoding`（`Origin` 来自 cors 中间件）；
+- 含 `..` 段的路径（含 `%2e` 编码、反斜杠写法）统一 403，不会穿过静态层落进 SPA 回退被当成深链。
 
 实测：主 JS 622KB → **181KB（brotli，-71%）**，主 CSS 365KB → **38KB（-90%）**；复访命中 immutable 缓存后传输量为 0。
 
@@ -165,7 +168,8 @@ wsl -d DockerEngine -- docker run -d --name bemodel-prod -p 17860:7860 --env-fil
 
 | 项 | 实测值 |
 |---|---|
-| `Content-Encoding` | `br`（协商 gzip 时为 `gzip`） |
+| `Content-Encoding` | `br`（协商 gzip 时为 `gzip`；2026-12-05 前的版本误标为 `gz`，见第 7 节） |
+| `Vary` | `Origin, Accept-Encoding`（追加不覆盖；2026-12-05 前的版本会冲掉 `Origin`，见第 7 节） |
 | `Cache-Control` | `/assets/*` → `public, max-age=31536000, immutable`；`index.html` → `no-cache` |
 | 主 JS 传输量 | 622,624 → **180,965**（brotli，−71%）／212,533（gzip） |
 | 预压缩产物 | 镜像内 27 个 `.br` + 27 个 `.gz` |
@@ -216,6 +220,24 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
   CI 的 ubuntu-latest 为原生 ext4，不受影响。
 - **本地 `.env` 的 `EMBEDDING_BASE_URL` 指向未运行的 Ollama**：启动不再被拖死（探活降级为关键词检索）；
   镜像内用的是内置 11435 端点，向量能力正常。
+- **魔搭网关拒绝 HEAD 请求**：`*.ms.show` 入口对任何路径的 HEAD 一律 403（`X-Fc-Error-Type: FCCommonError`，
+  响应里没有应用层的 helmet 头，说明请求未到达应用）。浏览器加载静态资源只用 GET，功能不受影响；探活请用 GET。
+
+### 7. 静态资源托管修复前后对比（容器实测，2026-12-05）
+
+同一份 `web/dist`、同一台机器：修复前 = 旧镜像挂载 `git archive HEAD` 导出的 `server/src` 并传入修复前 `docker-compose.yml` 的默认环境；
+修复后 = `docker compose up --build` 的工作区镜像。探针在容器内用 `node:http` 原样发送请求行（不做 URL 规范化）。
+
+| 项 | 修复前 | 修复后 |
+|---|---|---|
+| 仅 gzip 协商的 `Content-Encoding` | `gz`（非标准编码名） | `gzip` |
+| 静态资源 `Vary` | `Accept-Encoding`（冲掉了 cors 的 `Origin`） | `Origin, Accept-Encoding` |
+| `/assets/../../dist-evil/secret.js`（明文、`%2e` 编码） | 200，发出同前缀兄弟目录里的 `.gz` 文件 | 403 |
+| `/assets/..%5c..%5cdist-evil/secret.js`（反斜杠） | 200，被 SPA 回退当成深链返回 index.html | 403 |
+| compose 默认向量化端点 | `localhost:11434` 不可达，启动日志「跳过启动时向量补齐」 | 内置 `127.0.0.1:11435`，「向量补齐完成：新增 6 个分块，仍缺 0」 |
+| 容器内 HEAD 请求 | 200 | 200（线上的 HEAD 403 来自魔搭网关，见第 6 节） |
+
+> 旧实现的越界检查是 `startsWith(root)` 字符串前缀比较，会放行 `dist-evil` 这类同前缀兄弟目录；生产镜像内 `/app/web/` 下只有 `dist`，未被实际利用，属纵深防御加固。
 
 ## LLM 配置（server/.env，已接实测可用源）
 
@@ -233,7 +255,7 @@ LLM_TIMEOUT_SECONDS=150
 
 其余可用资源与状态：阶跃星辰 step_plan 两把 key 均无额度；internAI 另两把 key 无效、fyg199 上 glm-5.3/minimax/deepseek/qwen 配额耗尽（intern-s2 与 Agents-A1 可用，Agents-A1 推理过长弃用）；SenseNova glm-5.2 可用但 RPM/TPM 限制极紧（留作手动备用）；阿里云 token-plan 全模型未购。网关能力：主备路由 + 连续 2 次失败熔断 5 分钟 + 429 退避重试 + 每次尝试落审计表（页面"版本与LLM"可查）。
 
-**镜像内置本地向量端点（默认启用，无需任何外部 Key）**：`embed/` 是一个 OpenAI 兼容 `/v1/embeddings` 微服务（`@huggingface/transformers` + `bge-small-zh-v1.5` ONNX 量化，512 维，CLS pooling + normalize）；模型在镜像构建时下载，容器入口自动拉起并监听 `127.0.0.1:11435`，镜像默认 `EMBEDDING_BASE_URL=http://127.0.0.1:11435/v1`、`EMBEDDING_MODEL=bge-small-zh-v1.5`、`EMBEDDING_TIMEOUT_MS=20000`。要改指外部 embedding 端点，覆盖这三个环境变量即可（此时内置服务不影响主流程）。
+**镜像内置本地向量端点（默认启用，无需任何外部 Key）**：`embed/` 是一个 OpenAI 兼容 `/v1/embeddings` 微服务（`@huggingface/transformers` + `bge-small-zh-v1.5` ONNX 量化，512 维，CLS pooling + normalize）；模型在镜像构建时下载，容器入口自动拉起并监听 `127.0.0.1:11435`，镜像默认 `EMBEDDING_BASE_URL=http://127.0.0.1:11435/v1`、`EMBEDDING_MODEL=bge-small-zh-v1.5`、`EMBEDDING_TIMEOUT_MS=20000`。要改指外部 embedding 端点，覆盖这三个环境变量即可（此时内置服务不影响主流程）。`docker-compose.yml` 里这三个变量的默认值与镜像 ENV 保持一致：compose 的 `environment` 会盖掉镜像 ENV，默认值若留外部端点，按「方式一」起的容器会探活失败、跳过向量补齐。
 
 外部 embedding 端点同样可用（OpenAI 兼容 /embeddings，已实测接通：书生开发机 A100 上的 bge-m3 fp16，1024 维）：
 
