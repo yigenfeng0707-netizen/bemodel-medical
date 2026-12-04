@@ -27,5 +27,7 @@ site-intro/
 web/test/responsive/report/
 # 凭据清单（含明文口令，禁止入库）
 账号密码清单.csv
+# 本地一次性验证脚本（部署轮询 / 容器实测），不入库
+.tmp-verify/
 # Neon CLI 本地上下文（含项目/分支绑定）
 .neon
