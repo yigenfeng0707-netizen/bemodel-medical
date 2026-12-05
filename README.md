@@ -53,11 +53,13 @@ cd web && npm install && npm run dev
 - 公网直连：https://gsym236998-bemodel-medical.ms.show
 - LLM 主备密钥通过空间 Secrets 注入（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`，备路 `LLM_BACKUP_*`），**不写入仓库**；`/api/health` 返回 `llm: configured`
 - 魔搭网关禁止 `Authorization` 请求头，应用统一使用 `X-Token` 传递登录令牌
+- 探针：`/api/health`（存活，带 `build` 构建标识）、`/api/ready`（就绪，对平台库执行 `SELECT 1`，2 秒预算，失败 503——与存活分开才能区分「进程挂了」和「数据库连不上」）、`/api/diag/xff`（仅在配置了 `DIAG_TOKEN` 时存在，令牌不匹配 403；返回网关对客户端地址头的改写实况，用于实测确定 `trust proxy` 跳数，避免把访客 IP 写进公开日志）
+- 优雅停机：容器收到 SIGTERM/SIGINT 后停止接收新请求，等待进行中的请求最多 20 秒，再关闭连接池退出；入口脚本载入 `server/.env` 时会记录每个配置项来自容器环境变量还是 .env 文件（只记名字不记值），供密钥迁移核对
 - 镜像内前端使用本地预构建 `web/dist`，构建机只装服务端依赖（npm 走 npmmirror，apt 走阿里云）
 
 **CI/CD（GitHub → 魔搭自动部署）**
 
-push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（PostgreSQL 服务容器里的服务端全量测试，失败则不部署），再由 CI `npm ci && npm run build` 重建前端（校验 X-Token 拦截器，杜绝 dist 漏重建）→ 组装部署子集（Dockerfile / server / embed / web/dist，保留平台 meta）→ 推送创空间 master → `POST /openapi/v1/studios/.../deploy` 触发构建 → 轮询状态，直到线上入口 hash 与 `/api/health` 返回的 `build`（本次 commit，经 `server/.env` 的 `BUILD_SHA` 注入）都与本次构建一致——纯后端改动的入口 hash 不变，只比对入口 hash 会让旧实例立刻满足条件、CI 在平台重建期间就报成功。需在仓库 Secrets 配置 `MODELSCOPE_TOKEN`（魔搭访问令牌，写权限）；`keepalive.yml` 每 6 小时带浏览器 UA  ping 双地址防休眠。改前端后无需手动 build——CI 会重建；本地直推创空间时仍须先 `cd web && npm run build`。
+push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（PostgreSQL 服务容器里的服务端全量测试，失败则不部署），再由 CI `npm ci && npm run build` 重建前端（校验 X-Token 拦截器，杜绝 dist 漏重建）→ 组装部署子集（Dockerfile / server / embed / web/dist，保留平台 meta）→ 推送创空间 master → `POST /openapi/v1/studios/.../deploy` 触发构建 → 轮询状态，直到线上入口 hash 与 `/api/health` 返回的 `build`（本次 commit，经 `server/.env` 的 `BUILD_SHA` 注入）都与本次构建一致——纯后端改动的入口 hash 不变，只比对入口 hash 会让旧实例立刻满足条件、CI 在平台重建期间就报成功。需在仓库 Secrets 配置 `MODELSCOPE_TOKEN`（魔搭访问令牌，写权限）；`keepalive.yml` 每 6 小时带浏览器 UA ping 双地址防休眠，并以 `--fail` 断言 `/api/health` 返回 `code:0`（站点故障时工作流失败并触发 GitHub 邮件告警）；`security-audit.yml` 每周对 server / web / embed 跑 `npm audit --omit=dev --audit-level=high`，高危（high）及以上公告即失败告警。改前端后无需手动 build——CI 会重建；本地直推创空间时仍须先 `cd web && npm run build`。
 
 运行时安全配置注入：仓库 Secrets `SECURITY_ROTATE_HASHES` / `SECURITY_CREATE_USERS` / `SECURITY_DELETE_USERS` / `CORS_ORIGINS` 非空时，CI 会写入部署子集 `server/.env`（`.dockerignore` 精确放行），容器启动时由 `loadDotEnv` 加载并执行账号轮换/创建/删除（`server/src/userAdmin.js`）；空间 Secrets 优先级更高不会被覆盖，轮换完成后删除对应 Secrets 即失效。
 
@@ -67,7 +69,7 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（P
 
 **外部持久化 PostgreSQL（长期保留数据，可选）**：默认容器内 PG 每次部署重置。要长期保留注册账号/业务数据，接入外部托管 PG（推荐 Neon 免费版，支持多 database）即可，应用代码零改动：
 1. Neon（https://neon.tech）新建项目，取得连接信息（host/port/user/password/admin 库名）
-2. 仓库 Secrets 配置 `PG_HOST` `PG_PORT` `PG_USER` `PG_PASSWORD` `PG_ADMIN_DB`（默认 `neondb`）`PG_SSL=true` `JWT_SECRET` `APP_SECRET_KEY`（密钥可用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 生成）；可选 `PG_POOL_MAX`（每个连接池的上限，默认 5）与 `PG_IDLE_TIMEOUT_MS`（空闲连接保留时长，默认 60000，见「生产验收」第 8 节）
+2. 仓库 Secrets 配置 `PG_HOST` `PG_PORT` `PG_USER` `PG_PASSWORD` `PG_ADMIN_DB`（默认 `neondb`）`PG_SSL=true` `JWT_SECRET` `APP_SECRET_KEY`（密钥可用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 生成）；可选 `PG_POOL_MAX`（每个连接池的上限，默认 5）、`PG_IDLE_TIMEOUT_MS`（空闲连接保留时长，默认 60000，见「生产验收」第 8 节）、`PG_CONNECT_TIMEOUT_MS`（获取连接超时，默认 10000）与 `PG_QUERY_TIMEOUT_MS`（单条查询超时，默认 120000）
 3. push 触发部署；`entrypoint.sh` 检测到 `PG_HOST` 非本地即跳过容器内 PG 自举，直接连外部 PG，并自动建库/播种
 4. 验收：注册一个账号 → 再触发一次部署 → 该账号仍能登录（即持久化成功）
 
@@ -85,13 +87,13 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（P
 ## 测试（node:test + PostgreSQL）
 
 ```bash
-cd server && npm test   # 159 个测试，需可连接的 PostgreSQL（PG_HOST/PG_PORT/PG_USER/PG_PASSWORD）
+cd server && npm test   # 178 个测试，需可连接的 PostgreSQL（PG_HOST/PG_PORT/PG_USER/PG_PASSWORD）
 ```
 
 - 测试按套件通过 `DATA_DIR` 追加库名后缀（如 `bemodel_platform_data_test_xxx`），自动建库建表、互不污染，可重复运行。
 - 并行套件会占用较多连接，PG 建议 `max_connections ≥ 200`（本地验证使用 400）。
   **建议加 `--test-concurrency=2`**，否则并行跑会撞 PG 连接上限（错误 53300）。
-- 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、静态资源托管回归（预压缩协商 / `Vary` 合并 / 缓存策略 / `..` 路径 403 / SPA 回退，`test/staticAssets.test.js`）、健康检查响应体（`build` 构建标识，`test/health.test.js`）、连接池参数（`test/pgPool.test.js`）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
+- 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏/密钥常量时间比较）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、静态资源托管回归（预压缩协商 / `Vary` 合并 / 缓存策略 / `..` 路径 403 / SPA 回退，`test/staticAssets.test.js`）、健康检查与探针路由（存活 / 就绪 / 转发链诊断，`test/health.test.js`）、连接池参数与超时（`test/pgPool.test.js`）、优雅停机（`test/lifecycle.test.js`）、MCP 限流与鉴权（`test/mcpLimiter.test.js`）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
 - CI 门禁：`deploy.yml` 的 `server-test` 作业在 PostgreSQL 16 服务容器里跑同一套测试（`--test-concurrency=2`），通过后才执行部署。
 
 ## 前端：三端适配与生产验收
@@ -278,6 +280,25 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
 60s 远小于托管库的自动休眠窗口，不会让数据库因空闲连接而保持唤醒。
 
 容器实测（发一次请求后空闲 16 秒，超过驱动的 10s 默认值）：改动前应用到数据库的连接 1 → 0，改动后保持 1。
+
+## 线上复验脚本（scripts/verify/）
+
+每次部署后的三层复验。账号口令一律从环境变量读取（`BEMODEL_DEMO_PASSWORD`，只读演示账号），不写入任何文件：
+
+```bash
+# 1) 部署等待逻辑干跑：改 deploy.yml 的 wait 步后先跑这个，不用真实部署（需要 python3 + pyyaml）
+bash scripts/verify/wait-dryrun.sh
+
+# 2) 响应头层 + API 层：本地 web/dist 须与线上同一构建（先 cd web && npm run build）
+BEMODEL_DEMO_PASSWORD=... node scripts/verify/live-verify.mjs [期望的build commit，完整或短 SHA]
+
+# 3) 真实浏览器层：CDP 驱动本机 Edge/Chrome，经魔搭 wrapper 的 iframe 登录并访问懒加载路由
+BEMODEL_DEMO_PASSWORD=... python scripts/verify/browser-verify.py [default|gzip|all]
+```
+
+- 目标实例可覆盖：`live-verify.mjs` 用 `MS_SHOW_HOST`，`browser-verify.py` 用 `MS_SHOW_URL` 与 `BEMODEL_CDP`（调试口）。
+- 判定口径：静态资源以「解码后与本地构建一致」为准；`..` 路径以「被网关或应用拒绝且不泄露」为准——线上网关会先规范化明文与 `%2e` 写法（见「生产验收」第 6 节），不能只看状态码。
+- 浏览器层截图落盘 `.tmp-verify/shots/`（已 gitignore）。
 
 ## LLM 配置（server/.env，已接实测可用源）
 

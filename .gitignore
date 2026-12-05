@@ -31,3 +31,5 @@ web/test/responsive/report/
 .tmp-verify/
 # Neon CLI 本地上下文（含项目/分支绑定）
 .neon
+# Python 字节码缓存
+__pycache/
