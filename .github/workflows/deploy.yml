@@ -81,8 +81,9 @@ jobs:
           rm -rf web/dist
           cp -r ../web/dist web/dist
           # 运行时配置注入：仓库 Secrets → server/.env（容器启动 loadDotEnv 加载；
-          # 空间 Secrets 优先级更高不会被覆盖）。全部为空则不生成 .env（走本地 PG 默认）。
-          : > server/.env
+          # 空间 Secrets 优先级更高不会被覆盖）。
+          # BUILD_SHA 是构建标识：/api/health 原样返回，供下方 wait 步确认「本次 commit 的实例」已在线
+          echo "BUILD_SHA=${GITHUB_SHA}" > server/.env
           if [ -n "$SECURITY_ROTATE_HASHES" ]; then echo "SECURITY_ROTATE_HASHES=$SECURITY_ROTATE_HASHES" >> server/.env; fi
           if [ -n "$SECURITY_CREATE_USERS" ]; then echo "SECURITY_CREATE_USERS=$SECURITY_CREATE_USERS" >> server/.env; fi
           if [ -n "$SECURITY_DELETE_USERS" ]; then echo "SECURITY_DELETE_USERS=$SECURITY_DELETE_USERS" >> server/.env; fi
@@ -95,7 +96,8 @@ jobs:
           if [ -n "$PG_SSL" ]; then echo "PG_SSL=$PG_SSL" >> server/.env; fi
           if [ -n "$JWT_SECRET" ]; then echo "JWT_SECRET=$JWT_SECRET" >> server/.env; fi
           if [ -n "$APP_SECRET_KEY" ]; then echo "APP_SECRET_KEY=$APP_SECRET_KEY" >> server/.env; fi
-          if [ -s server/.env ]; then echo "server/.env runtime overrides injected:"; sed 's/=.*/=<set>/' server/.env; else rm -f server/.env; echo "no runtime overrides (local PG default)"; fi
+          echo "server/.env runtime overrides injected (BUILD_SHA=${GITHUB_SHA::7}):"
+          sed 's/=.*/=<set>/' server/.env
           # 平台 meta（README.md 卡片头 / .gitattributes）保持不动
 
       - name: Commit and push
@@ -144,12 +146,16 @@ jobs:
                 exit 1;;
             esac
             LIVE=$(curl -sS -A "$UA" "https://$OWNER-$STUDIO.ms.show/" | grep -oE 'assets/index-[^"]+\.js' | head -1 || true)
-            if [ "$LIVE" = "$ENTRY" ]; then
-              echo "live entry matches build: $LIVE"
+            # /api/health 的 build：重建期间是占位页（非 JSON），旧实例没有该字段或是上一次的 commit，都得到空串或不等的值
+            BUILD=$(curl -sS -m 20 -A "$UA" "https://$OWNER-$STUDIO.ms.show/api/health" \
+              | python3 -c 'import sys,json;print((json.load(sys.stdin).get("data") or {}).get("build") or "")' 2>/dev/null || echo "")
+            # 入口 hash 只能证明前端产物已上线；纯后端改动的入口 hash 不变，必须同时看 build 才能证明是本次 commit 的实例
+            if [ "$LIVE" = "$ENTRY" ] && [ "$BUILD" = "$GITHUB_SHA" ]; then
+              echo "live entry=$LIVE build=$BUILD"
               curl -sS -A "$UA" "https://$OWNER-$STUDIO.ms.show/api/health"
               exit 0
             fi
-            echo "[$i] status=$S live=$LIVE want=$ENTRY"
+            echo "[$i] status=$S entry=$LIVE build=${BUILD:-<none>} want=$GITHUB_SHA"
             sleep 30
           done
           echo "::error::timeout, last status=$S"

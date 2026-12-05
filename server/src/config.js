@@ -79,6 +79,8 @@ export const config = {
   isProd,
   port: parseInt(env.PORT || '7860', 10), // 魔搭占用 8080，默认 7860
   host: env.HOST || '0.0.0.0', // 容器内须监听 0.0.0.0
+  // 构建标识：CI 经 server/.env 注入 BUILD_SHA，/api/health 原样返回；本地运行为空串
+  buildSha: (env.BUILD_SHA || '').trim(),
 
   // PostgreSQL
   pg: { ...pgConn, platformDb, demoDbs, adminDb: env.PG_ADMIN_DB || 'postgres' },

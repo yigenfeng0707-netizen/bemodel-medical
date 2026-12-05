@@ -5,9 +5,9 @@ import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { platform, ensureDatabases } from './db.js';
-import { ok } from './common.js';
 import { authRouter, requireAuth, authorize, seedUsers } from './auth.js';
 import { llmRouter, llmEnabled } from './llm.js';
+import { healthPayload } from './health.js';
 import { ontologyRouter } from './ontology.js';
 import { releaseRouter, owlRouter } from './release.js';
 import { metricRouter } from './metric.js';
@@ -78,9 +78,9 @@ app.use('/api/lab', labRouter);
 app.use('/api/simulation', simRouter);
 app.use('/mcp', mcpHandler);
 
-// 健康检查
+// 健康检查（build 供部署工作流确认本次 commit 的实例已在线）
 app.get('/api/health', (req, res) => {
-  res.json(ok({ status: 'up', llm: llmEnabled() ? 'configured' : 'degraded', time: new Date().toISOString() }));
+  res.json(healthPayload({ llmConfigured: llmEnabled() }));
 });
 
 // ---------- 统一错误处理（HTTP 200 + code 信封，与原版一致） ----------
