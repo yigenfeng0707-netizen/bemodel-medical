@@ -67,7 +67,7 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（P
 
 **外部持久化 PostgreSQL（长期保留数据，可选）**：默认容器内 PG 每次部署重置。要长期保留注册账号/业务数据，接入外部托管 PG（推荐 Neon 免费版，支持多 database）即可，应用代码零改动：
 1. Neon（https://neon.tech）新建项目，取得连接信息（host/port/user/password/admin 库名）
-2. 仓库 Secrets 配置 `PG_HOST` `PG_PORT` `PG_USER` `PG_PASSWORD` `PG_ADMIN_DB`（默认 `neondb`）`PG_SSL=true` `JWT_SECRET` `APP_SECRET_KEY`（密钥可用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 生成）
+2. 仓库 Secrets 配置 `PG_HOST` `PG_PORT` `PG_USER` `PG_PASSWORD` `PG_ADMIN_DB`（默认 `neondb`）`PG_SSL=true` `JWT_SECRET` `APP_SECRET_KEY`（密钥可用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 生成）；可选 `PG_POOL_MAX`（每个连接池的上限，默认 5）与 `PG_IDLE_TIMEOUT_MS`（空闲连接保留时长，默认 60000，见「生产验收」第 8 节）
 3. push 触发部署；`entrypoint.sh` 检测到 `PG_HOST` 非本地即跳过容器内 PG 自举，直接连外部 PG，并自动建库/播种
 4. 验收：注册一个账号 → 再触发一次部署 → 该账号仍能登录（即持久化成功）
 
@@ -85,13 +85,13 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（P
 ## 测试（node:test + PostgreSQL）
 
 ```bash
-cd server && npm test   # 154 个测试，需可连接的 PostgreSQL（PG_HOST/PG_PORT/PG_USER/PG_PASSWORD）
+cd server && npm test   # 159 个测试，需可连接的 PostgreSQL（PG_HOST/PG_PORT/PG_USER/PG_PASSWORD）
 ```
 
 - 测试按套件通过 `DATA_DIR` 追加库名后缀（如 `bemodel_platform_data_test_xxx`），自动建库建表、互不污染，可重复运行。
 - 并行套件会占用较多连接，PG 建议 `max_connections ≥ 200`（本地验证使用 400）。
   **建议加 `--test-concurrency=2`**，否则并行跑会撞 PG 连接上限（错误 53300）。
-- 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、静态资源托管回归（预压缩协商 / `Vary` 合并 / 缓存策略 / `..` 路径 403 / SPA 回退，`test/staticAssets.test.js`）、健康检查响应体（`build` 构建标识，`test/health.test.js`）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
+- 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、静态资源托管回归（预压缩协商 / `Vary` 合并 / 缓存策略 / `..` 路径 403 / SPA 回退，`test/staticAssets.test.js`）、健康检查响应体（`build` 构建标识，`test/health.test.js`）、连接池参数（`test/pgPool.test.js`）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
 - CI 门禁：`deploy.yml` 的 `server-test` 作业在 PostgreSQL 16 服务容器里跑同一套测试（`--test-concurrency=2`），通过后才执行部署。
 
 ## 前端：三端适配与生产验收
@@ -254,6 +254,30 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
 > （作业 45 秒即转绿，线上约 6 分钟后才切换）。此后 wait 步改为同时比对 `/api/health` 的 `build` 与本次 commit，
 > 会等到本次 commit 的实例真正在线才通过——实测（`e8adf41` 那次部署）wait 步运行 5 分 51 秒，
 > 其日志第 1 轮平台已在重建、旧实例入口 hash 相同但 `build` 为空，正是旧逻辑的误报点。
+
+### 8. 请求时延与连接池空闲保留（线上实测，2026-12-05）
+
+起因：重新部署后约 1 分钟做浏览器复验时，本体管理页的表格短暂为空（该页要等约 11 个接口返回才出表格，且没有加载态指示）。
+该现象未再复现，但顺着它量出了两类慢请求（只读账号，列表接口 `GET /api/domain/list`）：
+
+| 测量 | 耗时 |
+|---|---|
+| 热请求（间隔 1.5s 连续请求，n=24） | 中位数 446ms |
+| 空闲 20s 后的首个请求（4 次循环） | 中位数 1634ms（1221–2154ms） |
+| 空闲约 4 分钟后的首次登录 → 紧接着再登录 | 1928ms → 801ms |
+| 空闲 7.5 分钟后的首次登录 → 紧接着再登录 | 3251ms → 824ms |
+| 热序列中的偶发值 | 单次 5404ms（前后两次均 < 800ms） |
+| `/api/health`（不走数据库） | 315–342ms |
+
+原因：连接池此前沿用 node-postgres 默认的 10s 空闲超时，而数据库在境外（Neon），重建一次连接要数个跨境往返；
+用户在页面间的停留常超过 10s，每次停顿后的首个请求都要重新建连（20s 空闲对照即这一项）。
+更长的空闲会叠加托管库的唤醒（推断：空闲时长已超过常见的 5 分钟自动休眠窗口），跨境链路本身还有偶发的多秒抖动。
+
+改动：`server/src/pg.js` 新增纯函数 `poolOptions`——长期缓存的连接池（平台库、业务库）保留空闲连接 60s
+（`PG_IDLE_TIMEOUT_MS` 可调）；测试进程与一次性连接池（启动建库、未注册的库）沿用驱动默认，用完即断。
+60s 远小于托管库的自动休眠窗口，不会让数据库因空闲连接而保持唤醒。
+
+容器实测（发一次请求后空闲 16 秒，超过驱动的 10s 默认值）：改动前应用到数据库的连接 1 → 0，改动后保持 1。
 
 ## LLM 配置（server/.env，已接实测可用源）
 

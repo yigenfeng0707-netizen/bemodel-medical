@@ -25,7 +25,8 @@ platform.initSchema = initPlatformSchema;
 
 // ---------- 数据库初始化（连接维护库，创建平台库与各业务库） ----------
 // 维护库名可配置：本地 PG 为 postgres；Neon 等托管 PG 默认库常为 neondb（PG_ADMIN_DB 指定）
-const adminPool = createPool({ ...config.pg, database: config.pg.adminDb });
+// 仅启动建库时用一次：一次性连接池，不保留空闲连接
+const adminPool = createPool({ ...config.pg, database: config.pg.adminDb }, { longLived: false });
 
 export async function ensureDatabases() {
   const dbNames = [config.pg.platformDb, ...Object.values(config.pg.demoDbs)];
@@ -55,8 +56,8 @@ export async function businessDb(dsCode) {
 export async function businessDbByFile(dbName) {
   const dsCode = Object.entries(config.pg.demoDbs).find(([, v]) => v === dbName)?.[0] || null;
   if (dsCode) return { dsCode, db: await businessDb(dsCode) };
-  // 未知库：直接连
-  const pool = createPool({ ...config.pg, database: dbName });
+  // 未知库：直接连。该池不入缓存、每次调用新建，按一次性连接池处理（不保留空闲连接）
+  const pool = createPool({ ...config.pg, database: dbName }, { longLived: false });
   const adapter = makeAdapter(pool);
   return { dsCode: null, db: adapter };
 }
