@@ -20,6 +20,11 @@ _reference/
 .screenshots/
 .zcode/
 .tmp-verify/
+# 仅本地构建需要排除：测试与开发脚本不进镜像（CI 组装部署子集时本就只拷贝 src/docker 与依赖清单）
+server/test/
+server/wstest.mjs
+server/wstest2.mjs
+server/relay_check.mjs
 .dockerignore
 docker-compose.yml
 README.md

@@ -26,9 +26,10 @@ COPY web/dist /app/web/dist
 
 # ---------- 本地向量化服务（bge-small-zh-v1.5 ONNX 量化，512 维） ----------
 WORKDIR /app/embed
-COPY embed/package.json ./
+# 依赖按锁文件安装：transformers 的两个间接依赖有高危公告（tar、sharp），由 package.json 的 overrides 钉到已修复版本
+COPY embed/package.json embed/package-lock.json ./
 # 构建机无法访问 CUDA 下载源：跳过 onnxruntime-node 的 CUDA EP 安装（CPU 推理足够）
-RUN ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install --omit=dev --registry=https://registry.npmmirror.com --onnxruntime-node-install-cuda=skip
+RUN ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --omit=dev --registry=https://registry.npmmirror.com --onnxruntime-node-install-cuda=skip
 COPY embed/server.mjs ./
 RUN mkdir -p /app/embed/model/bge-small-zh-v1.5/onnx \
   && cd /app/embed/model/bge-small-zh-v1.5 \
