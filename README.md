@@ -57,7 +57,7 @@ cd web && npm install && npm run dev
 
 **CI/CD（GitHub → 魔搭自动部署）**
 
-push 到 `main` 触发 `.github/workflows/deploy.yml`：CI 内 `npm ci && npm run build` 重建前端（校验 X-Token 拦截器，杜绝 dist 漏重建）→ 组装部署子集（Dockerfile / server / embed / web/dist，保留平台 meta）→ 推送创空间 master → `POST /openapi/v1/studios/.../deploy` 触发构建 → 轮询状态，直到线上入口 hash 与 `/api/health` 返回的 `build`（本次 commit，经 `server/.env` 的 `BUILD_SHA` 注入）都与本次构建一致——纯后端改动的入口 hash 不变，只比对入口 hash 会让旧实例立刻满足条件、CI 在平台重建期间就报成功。需在仓库 Secrets 配置 `MODELSCOPE_TOKEN`（魔搭访问令牌，写权限）；`keepalive.yml` 每 6 小时带浏览器 UA  ping 双地址防休眠。改前端后无需手动 build——CI 会重建；本地直推创空间时仍须先 `cd web && npm run build`。
+push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（PostgreSQL 服务容器里的服务端全量测试，失败则不部署），再由 CI `npm ci && npm run build` 重建前端（校验 X-Token 拦截器，杜绝 dist 漏重建）→ 组装部署子集（Dockerfile / server / embed / web/dist，保留平台 meta）→ 推送创空间 master → `POST /openapi/v1/studios/.../deploy` 触发构建 → 轮询状态，直到线上入口 hash 与 `/api/health` 返回的 `build`（本次 commit，经 `server/.env` 的 `BUILD_SHA` 注入）都与本次构建一致——纯后端改动的入口 hash 不变，只比对入口 hash 会让旧实例立刻满足条件、CI 在平台重建期间就报成功。需在仓库 Secrets 配置 `MODELSCOPE_TOKEN`（魔搭访问令牌，写权限）；`keepalive.yml` 每 6 小时带浏览器 UA  ping 双地址防休眠。改前端后无需手动 build——CI 会重建；本地直推创空间时仍须先 `cd web && npm run build`。
 
 运行时安全配置注入：仓库 Secrets `SECURITY_ROTATE_HASHES` / `SECURITY_CREATE_USERS` / `SECURITY_DELETE_USERS` / `CORS_ORIGINS` 非空时，CI 会写入部署子集 `server/.env`（`.dockerignore` 精确放行），容器启动时由 `loadDotEnv` 加载并执行账号轮换/创建/删除（`server/src/userAdmin.js`）；空间 Secrets 优先级更高不会被覆盖，轮换完成后删除对应 Secrets 即失效。
 
@@ -92,6 +92,7 @@ cd server && npm test   # 154 个测试，需可连接的 PostgreSQL（PG_HOST/P
 - 并行套件会占用较多连接，PG 建议 `max_connections ≥ 200`（本地验证使用 400）。
   **建议加 `--test-concurrency=2`**，否则并行跑会撞 PG 连接上限（错误 53300）。
 - 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、静态资源托管回归（预压缩协商 / `Vary` 合并 / 缓存策略 / `..` 路径 403 / SPA 回退，`test/staticAssets.test.js`）、健康检查响应体（`build` 构建标识，`test/health.test.js`）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
+- CI 门禁：`deploy.yml` 的 `server-test` 作业在 PostgreSQL 16 服务容器里跑同一套测试（`--test-concurrency=2`），通过后才执行部署。
 
 ## 前端：三端适配与生产验收
 
@@ -250,8 +251,9 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
 - `..` 段路径：明文与 `%2e` 编码写法被网关先行处理（见第 6 节），反斜杠写法到达应用返回 403；均未泄露。
 
 > 本次部署时 CI 的 wait 步只比对前端入口 hash：纯后端改动的入口 hash 不变，旧实例会立刻满足条件，CI 在平台重建镜像期间即报成功
-> （CI 约 2 分钟转绿，线上约 6 分钟后才切换）。此后 wait 步改为同时比对 `/api/health` 的 `build` 与本次 commit，
-> 会等到本次 commit 的实例真正在线才通过。
+> （作业 45 秒即转绿，线上约 6 分钟后才切换）。此后 wait 步改为同时比对 `/api/health` 的 `build` 与本次 commit，
+> 会等到本次 commit 的实例真正在线才通过——实测（`e8adf41` 那次部署）wait 步运行 5 分 51 秒，
+> 其日志第 1 轮平台已在重建、旧实例入口 hash 相同但 `build` 为空，正是旧逻辑的误报点。
 
 ## LLM 配置（server/.env，已接实测可用源）
 

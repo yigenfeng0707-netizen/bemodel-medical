@@ -10,7 +10,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 服务端测试作为部署门禁：失败则不部署。套件需要 PostgreSQL（自动建库，账号须有建库权限）。
+  server-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bemodel
+          POSTGRES_PASSWORD: bemodel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bemodel"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run server tests (node:test + PostgreSQL)
+        working-directory: server
+        env:
+          PG_HOST: 127.0.0.1
+          PG_PORT: 5432
+          PG_USER: bemodel
+          PG_PASSWORD: bemodel
+        run: |
+          npm ci --no-audit --no-fund
+          # 并行套件占用连接较多，默认并发会撞 PG 连接上限（53300）；与 README 的本地建议一致
+          node --test --test-concurrency=2 "test/*.test.js"
+
   deploy:
+    needs: server-test
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
