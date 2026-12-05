@@ -14,6 +14,9 @@ jobs:
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0"
           OWNER="${{ vars.MS_OWNER || 'gsym236998' }}"
           STUDIO="${{ vars.MS_STUDIO_NAME || 'bemodel-medical' }}"
-          curl -sS -A "$UA" -o /dev/null -w "studio page: %{http_code}\n" "https://modelscope.cn/studios/$OWNER/$STUDIO"
-          curl -sS -A "$UA" -o /dev/null -w "ms.show: %{http_code}\n" "https://$OWNER-$STUDIO.ms.show/"
-          curl -sS -A "$UA" "https://$OWNER-$STUDIO.ms.show/api/health"
+          # --fail：非 2xx/3xx 即失败。此前无 --fail，站点返回 404 工作流也是绿的，发现不了故障
+          curl -sS --fail -A "$UA" -o /dev/null -w "studio page: %{http_code}\n" "https://modelscope.cn/studios/$OWNER/$STUDIO"
+          curl -sS --fail -A "$UA" -o /dev/null -w "ms.show: %{http_code}\n" "https://$OWNER-$STUDIO.ms.show/"
+          # 健康检查必须断言 code:0 信封：--fail 只挡 HTTP 层错误，占位页可能仍返回 200
+          curl -sS --fail -A "$UA" "https://$OWNER-$STUDIO.ms.show/api/health" | grep -q '"code":0'
+          echo "health: code=0"
