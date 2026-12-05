@@ -134,6 +134,9 @@ export const config = {
   // MCP 端点 API Key（缺失则拒绝访问）
   mcpApiKey: env.MCP_API_KEY || '',
 
+  // 转发链诊断端点的令牌（未配置时该端点不存在）；用于实测反向代理对客户端地址头的改写，确定 trust proxy 的跳数
+  diagToken: (env.DIAG_TOKEN || '').trim(),
+
   // 跨域白名单（生产收紧；通配符在会被强制拒绝，防止 Secrets 误配全放行）
   corsOrigins: sanitizeCorsOrigins(
     (env.CORS_ORIGINS || (isProd ? '' : 'http://localhost:5173')).split(',').map(s => s.trim()).filter(Boolean),

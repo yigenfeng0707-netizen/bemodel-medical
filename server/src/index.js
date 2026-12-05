@@ -4,10 +4,11 @@ import helmet from 'helmet';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
-import { platform, ensureDatabases } from './db.js';
+import { platform, ensureDatabases, closeAllPools } from './db.js';
+import { createShutdown } from './lifecycle.js';
 import { authRouter, requireAuth, authorize, seedUsers } from './auth.js';
 import { llmRouter, llmEnabled } from './llm.js';
-import { healthPayload } from './health.js';
+import { probeRouter } from './health.js';
 import { ontologyRouter } from './ontology.js';
 import { releaseRouter, owlRouter } from './release.js';
 import { metricRouter } from './metric.js';
@@ -18,7 +19,7 @@ import { govRouter, reconcileRouter } from './gov.js';
 import { linkRouter, traceRouter } from './link.js';
 import { flowRouter, clinicalRouter } from './flow.js';
 import { rcaRouter } from './rca.js';
-import { archRouter, searchRouter, noticeRouter, valueRouter, labRouter, simRouter, mcpHandler } from './misc.js';
+import { archRouter, searchRouter, noticeRouter, valueRouter, labRouter, simRouter, mcpHandler, mcpLimiter } from './misc.js';
 import { seedDemoDbs } from './seed/demo.js';
 import { seedPlatformData } from './seed/platform.js';
 import { runInspect } from './misc.js';
@@ -76,12 +77,15 @@ app.use('/api/notice', noticeRouter);
 app.use('/api/value', valueRouter);
 app.use('/api/lab', labRouter);
 app.use('/api/simulation', simRouter);
-app.use('/mcp', mcpHandler);
+// MCP：限流在前（密钥暴力尝试的减速带），再进入 API Key 校验
+app.use('/mcp', mcpLimiter, mcpHandler);
 
-// 健康检查（build 供部署工作流确认本次 commit 的实例已在线）
-app.get('/api/health', (req, res) => {
-  res.json(healthPayload({ llmConfigured: llmEnabled() }));
-});
+// 探针（存活 / 就绪 / 转发链诊断，实现在 health.js）。health 的 build 供部署工作流确认本次 commit 的实例已在线
+app.use('/api', probeRouter({
+  llmConfigured: llmEnabled,
+  dbProbe: (sql) => platform.prepare(sql).get(),
+  trustProxy: () => app.get('trust proxy'),
+}));
 
 // ---------- 统一错误处理（HTTP 200 + code 信封，与原版一致） ----------
 app.use((err, req, res, next) => {
@@ -169,13 +173,30 @@ async function bootstrap() {
   }
 
   // 5. 监听
-  app.listen(config.port, config.host, () => {
+  const server = app.listen(config.port, config.host, () => {
     // 生产环境不打印演示账号密码，避免凭据进入平台日志
     const demoHint = config.isProd ? '' : '（演示账号 admin/admin123 · modeler/model123 · reviewer/reviewer123 · viewer/viewer123）';
     console.log(`[BeModel] 后端已启动 http://${config.host}:${config.port}${demoHint}`);
     console.log(`[BeModel] LLM 网关：${llmEnabled() ? '已配置（主备路由+熔断）' : '未配置 API Key，全链路规则/模板降级'}`);
   });
+
+  // 6. 优雅停机：平台重建替换容器时，进行中的请求有机会完成后再退出
+  const shutdown = createShutdown({ server, close: closeAllPools });
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
+
+// ---------- 进程级兜底 ----------
+// 未捕获的异常与未处理的 Promise 拒绝：记录后以非零码退出，由平台重启。
+// 进程状态已不可信，不带着未知状态继续服务；显式处理是为了留下明确的日志行而不是默认的堆栈打印
+process.on('uncaughtException', (err) => {
+  console.error('[BeModel] 未捕获异常，进程退出：', err);
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[BeModel] 未处理的 Promise 拒绝，进程退出：', reason);
+  process.exit(1);
+});
 
 bootstrap().catch(err => {
   console.error('[BeModel] 启动失败：', err);

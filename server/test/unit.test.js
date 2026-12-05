@@ -3,7 +3,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseJsonLoose } from '../src/llm.js';
 import { cosine, chunkText } from '../src/knowledge.js';
-import { checkTransition, maskName, nextActionsOf } from '../src/common.js';
+import { checkTransition, maskName, nextActionsOf, secretEquals } from '../src/common.js';
+
+test('secretEquals: 相等为 true；内容或长度不同为 false；未配置密钥时任何输入都不匹配', () => {
+  assert.equal(secretEquals('abc', 'abc'), true);
+  assert.equal(secretEquals('abc', 'abd'), false);
+  assert.equal(secretEquals('abcd', 'abc'), false);
+  assert.equal(secretEquals('abc', 'abcd'), false);
+  assert.equal(secretEquals(12345, '12345'), true);
+  assert.equal(secretEquals(undefined, 'abc'), false);
+  assert.equal(secretEquals(null, 'abc'), false);
+  // 兜底：expected 为空（未配置）时不因「空等于空」而放行
+  assert.equal(secretEquals('', ''), false);
+  assert.equal(secretEquals(undefined, undefined), false);
+  assert.equal(secretEquals(null, ''), false);
+  assert.equal(secretEquals('anything', ''), false);
+});
 
 test('parseJsonLoose: 干净 JSON', () => {
   assert.deepEqual(parseJsonLoose('{"a":1}'), { a: 1 });

@@ -17,6 +17,15 @@ export function normPage(pageNum, pageSize, def = 20) {
   return { p, s };
 }
 
+// ---------- 秘密比较（API Key / 诊断令牌） ----------
+/** 常量时间比较：先各自做摘要再比较，长度不同也不会提前返回，避免按字节泄露匹配进度 */
+export function secretEquals(provided, expected) {
+  const digest = (s) => crypto.createHash('sha256').update(String(s ?? ''), 'utf8').digest();
+  // 未配置密钥时任何输入都不算匹配（调用方本就该先拒绝，这里兜底）
+  if (expected == null || expected === '') return false;
+  return crypto.timingSafeEqual(digest(provided), digest(expected));
+}
+
 // ---------- 建模元素统一状态机（规则/动作/文档/知识条目通用） ----------
 export const SM_TRANSITIONS = {
   DRAFT: ['REVIEW', 'DEPRECATED'],
