@@ -105,8 +105,8 @@ export function authorize(req, res, next) {
   const path = req.path;
   if (!path.startsWith('/api/')) return next();
   if (req.method === 'OPTIONS') return next();
-  // 认证类端点（login/me/logout）自行鉴权，不进入业务写操作角色矩阵
-  if (path.startsWith('/api/auth/') || path === '/api/health' || path.startsWith('/mcp')) return next();
+  // 认证类端点（login/me/logout）自行鉴权，不进入业务写操作角色矩阵；探针公开，诊断端点自行校验令牌
+  if (path.startsWith('/api/auth/') || path === '/api/health' || path === '/api/ready' || path === '/api/diag/xff' || path.startsWith('/mcp')) return next();
   const a = currentReq(req);
   if (!a) return deny(res, 401, '未登录或已过期');
   if (req.method === 'GET' || req.method === 'HEAD') return next();

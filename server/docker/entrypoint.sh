@@ -9,6 +9,8 @@ set -e
 # 只补充当前未设置的变量，不覆盖容器真实环境变量（平台 Secrets / docker compose 优先级更高）。
 # 必须在下面的 PG_* 默认值之前载入，否则 .env 里的 PG_HOST 会被默认值遮蔽导致误走本地自举。
 if [ -f /app/server/.env ]; then
+  # 只记录配置项的名字（不记录值）：用于确认每一项最终来自容器环境变量（平台 Secrets）还是 .env 文件
+  FROM_FILE="" PRESET=""
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|\#*) continue ;; esac
     key=${line%%=*}
@@ -16,9 +18,11 @@ if [ -f /app/server/.env ]; then
     key=$(printf '%s' "$key" | tr -d '[:space:]')
     case "$key" in ''|*[!A-Za-z0-9_]*) continue ;; esac
     val=${val%\"}; val=${val#\"}; val=${val%\'}; val=${val#\'}
-    if [ -z "${!key:-}" ]; then export "$key=$val"; fi
+    if [ -z "${!key:-}" ]; then export "$key=$val"; FROM_FILE="$FROM_FILE $key"; else PRESET="$PRESET $key"; fi
   done < /app/server/.env
   echo "[BeModel] 已载入 server/.env 运行时配置"
+  echo "[BeModel] 配置来源 | 来自 .env 文件 →$FROM_FILE"
+  echo "[BeModel] 配置来源 | 已由容器环境变量提供（.env 同名项被忽略）→$PRESET"
 fi
 
 PG_USER=${PG_USER:-bemodel}

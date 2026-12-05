@@ -177,6 +177,8 @@ export function makeAdapter(pool) {
     beginBatch() { batchQueue = new Map(); },
     async flushBatch() { await flushBatch(); },
   };
+  // 暴露底层连接池：就绪检查与优雅停机需要直接访问
+  adapter._pool = pool;
   return adapter;
 }
 
@@ -187,18 +189,29 @@ export function makeAdapter(pool) {
  *   测试进程（DATA_DIR 标记）并行跑多文件，每文件 12 池，上限调低防 "too many clients"。
  * - 空闲连接保留时长：驱动默认 10s，但数据库在境外（Neon）时重建一次连接要数个跨境往返——
  *   线上实测空闲 20s 后的首个请求比热请求慢约 1.2s，而用户在页面间的停留常超过 10s。
- *   长期缓存的池保留久一些让下一次导航复用连接；测试进程与一次性连接池不设，沿用驱动默认，用完即断。
+ *   长期缓存的池保留久一些让下一次导航复用连接；一次性连接池沿用驱动默认，用完即断。
  *   默认 60s 远小于托管库的自动休眠窗口，不会让数据库因空闲连接而保持唤醒。
+ * - 超时：拿不到连接（驱动默认无限等）或单条查询卡住（驱动默认不超时）都会一直占着请求，这里给出上限。
+ *   查询超时用驱动自带的客户端计时（query_timeout）：线上数据库经连接池化代理接入，
+ *   会话级 statement_timeout 不保证落到实际执行的连接上，所以不依赖它。
+ * - 测试进程只设池上限，其余沿用驱动默认：测试自己控制连接与查询的生命周期。
  */
 export function poolOptions({
   isTest = !!process.env.DATA_DIR,
   longLived = true,
   poolMax = process.env.PG_POOL_MAX,
   idleMs = process.env.PG_IDLE_TIMEOUT_MS,
+  connectTimeoutMs = process.env.PG_CONNECT_TIMEOUT_MS,
+  queryTimeoutMs = process.env.PG_QUERY_TIMEOUT_MS,
 } = {}) {
   const max = parseInt(poolMax || (isTest ? '2' : '5'), 10);
-  const idleTimeoutMillis = parseInt(idleMs || '60000', 10);
-  return longLived && !isTest ? { max, idleTimeoutMillis } : { max };
+  if (isTest) return { max };
+  // 驱动默认的空闲超时（pg-pool idleTimeoutMillis）
+  const idleTimeoutMillis = parseInt(idleMs || (longLived ? '60000' : '10000'), 10);
+  // 查询上限先取宽松值：导入、闭包物化等批处理在跨境链路上可能耗时数十秒，宁可慢也不能被误杀
+  const connectionTimeoutMillis = parseInt(connectTimeoutMs || '10000', 10);
+  const query_timeout = parseInt(queryTimeoutMs || '120000', 10);
+  return { max, idleTimeoutMillis, connectionTimeoutMillis, query_timeout };
 }
 
 export function createPool(conn, opts) {

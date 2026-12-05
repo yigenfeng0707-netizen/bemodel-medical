@@ -20,7 +20,6 @@ async function initPlatformSchema() {
   await platformPool.query(ddl);
 }
 export const platform = makeAdapter(platformPool);
-platform._pool = platformPool;
 platform.initSchema = initPlatformSchema;
 
 // ---------- 数据库初始化（连接维护库，创建平台库与各业务库） ----------
@@ -64,6 +63,12 @@ export async function businessDbByFile(dbName) {
 
 export async function biz(dsCode) {
   try { return await businessDb(dsCode); } catch { return null; }
+}
+
+/** 关闭进程内全部缓存连接池（优雅停机用）。一次性连接池不入缓存，靠空闲超时自行断开。 */
+export async function closeAllPools() {
+  const pools = [platformPool, adminPool, ...[...bizCache.values()].map((adapter) => adapter._pool)];
+  await Promise.all(pools.map((pool) => pool.end().catch(() => {})));
 }
 
 // 在业务库上执行只读探针 SQL（queryForObject 单值 / rows 多行）
