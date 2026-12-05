@@ -5,6 +5,9 @@
   "type": "module",
   "description": "BeModel 医疗本体平台（语义层）— Node.js 复现版",
   "main": "src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
@@ -17,7 +20,9 @@
     "express-rate-limit": "^8.7.4",
     "helmet": "^8.3.0",
     "multer": "^1.4.5-lts.1",
-    "pg": "^8.23.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
     "ws": "^8.22.1"
   }
 }
