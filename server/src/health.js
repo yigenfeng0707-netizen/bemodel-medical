@@ -34,8 +34,11 @@ export async function readinessProbe({ query, timeoutMs = 2000 } = {}) {
   try {
     return await Promise.race([
       Promise.resolve().then(() => query('SELECT 1')).then(() => true, () => false),
-      // 定时器不阻止进程退出：测试进程里挂着未触发的定时器会拖住收尾
-      new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); timer.unref?.(); }),
+      // 定时器必须保持引用（不能 unref）：查询卡住时它是唯一排定的事件循环任务，
+      // unref 会让循环提前排空、定时器永不触发（Linux 上的 node:test 会以
+      // 「Promise resolution is still pending」取消整个文件）。它最多存活 timeoutMs，
+      // 查询正常结束时由 finally 清掉，不会拖住进程收尾。
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); }),
     ]);
   } finally {
     clearTimeout(timer);
