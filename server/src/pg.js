@@ -181,12 +181,28 @@ export function makeAdapter(pool) {
 }
 
 // ---------- 连接池工厂 ----------
-export function createPool(conn) {
-  // 池上限：多库架构下池数量 = 1 平台库 + N 业务库，总连接数须低于 PG max_connections。
-  // 测试进程（DATA_DIR 标记）并行跑多文件，每文件 12 池，上限调低防 "too many clients"。
-  const isTest = !!process.env.DATA_DIR;
-  const max = parseInt(process.env.PG_POOL_MAX || (isTest ? '2' : '5'), 10);
-  const pool = new Pool({ ...conn, max });
+/**
+ * 连接池参数（纯函数，便于单测）。
+ * - 池上限：多库架构下池数量 = 1 平台库 + N 业务库，总连接数须低于 PG max_connections；
+ *   测试进程（DATA_DIR 标记）并行跑多文件，每文件 12 池，上限调低防 "too many clients"。
+ * - 空闲连接保留时长：驱动默认 10s，但数据库在境外（Neon）时重建一次连接要数个跨境往返——
+ *   线上实测空闲 20s 后的首个请求比热请求慢约 1.2s，而用户在页面间的停留常超过 10s。
+ *   长期缓存的池保留久一些让下一次导航复用连接；测试进程与一次性连接池不设，沿用驱动默认，用完即断。
+ *   默认 60s 远小于托管库的自动休眠窗口，不会让数据库因空闲连接而保持唤醒。
+ */
+export function poolOptions({
+  isTest = !!process.env.DATA_DIR,
+  longLived = true,
+  poolMax = process.env.PG_POOL_MAX,
+  idleMs = process.env.PG_IDLE_TIMEOUT_MS,
+} = {}) {
+  const max = parseInt(poolMax || (isTest ? '2' : '5'), 10);
+  const idleTimeoutMillis = parseInt(idleMs || '60000', 10);
+  return longLived && !isTest ? { max, idleTimeoutMillis } : { max };
+}
+
+export function createPool(conn, opts) {
+  const pool = new Pool({ ...conn, ...poolOptions(opts) });
   pool.on('error', (err) => {
     console.error('[PG] idle client error', err.message);
   });
