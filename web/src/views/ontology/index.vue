@@ -3,7 +3,7 @@
     <el-tabs v-model="tab">
       <!-- ============ 全局图谱 ============ -->
       <el-tab-pane label="图谱" name="graph" lazy>
-        <el-card shadow="never">
+        <el-card v-loading="graphLoading" shadow="never" element-loading-text="图谱数据加载中…">
           <template #header>
             <div class="card-header">
               <b>概念关系图谱</b>
@@ -15,8 +15,15 @@
               </div>
             </div>
           </template>
-          <div style="font-size:12px;color:var(--text-3);margin-bottom:6px">拖拽平移 · 滚轮缩放 · 点节点查看概念详情 · 节点颜色 = 业务域 · 大小 = 生效映射数</div>
-          <GraphCanvas :nodes="kgNodes" :edges="kgEdges" layout="force" :height="isMobile ? '420px' : '640px'" :compact="isMobile" :tooltip-formatter="kgTip" @node-click="(d) => openDetail({ code: d.raw.code })" />
+          <!-- 加载失败显式提示 + 重试：此前失败只留一片空白画布，无法与「加载中」区分（线上偶发空白排查） -->
+          <el-alert v-if="graphError" type="error" :closable="false" style="margin-bottom:8px">
+            <template #title>图谱数据加载失败：{{ graphError }}</template>
+            <el-button size="small" type="primary" plain @click="loadGraph">重试</el-button>
+          </el-alert>
+          <template v-else>
+            <div style="font-size:12px;color:var(--text-3);margin-bottom:6px">拖拽平移 · 滚轮缩放 · 点节点查看概念详情 · 节点颜色 = 业务域 · 大小 = 生效映射数</div>
+            <GraphCanvas :nodes="kgNodes" :edges="kgEdges" layout="force" :height="isMobile ? '420px' : '640px'" :compact="isMobile" :tooltip-formatter="kgTip" @node-click="(d) => openDetail({ code: d.raw.code })" />
+          </template>
         </el-card>
       </el-tab-pane>
       <!-- ============ 概念建模 ============ -->
@@ -642,6 +649,8 @@ async function loadClosure() {
 
 // ---- 全局概念图谱 ----
 const graphTabLoaded = ref(false);
+const graphLoading = ref(false);
+const graphError = ref('');
 const graphDomain = ref('');
 const graphKeyword = ref('');
 const graphAll = ref({ nodes: [], edges: [] });
@@ -672,7 +681,20 @@ function kgTip(p) {
   const r = p.data.raw;
   return `${r.code}（${r.name}）\n域：${r.domainCode}｜状态：${r.status}\n生效映射表：${r.stats?.mappingCount || 0}`;
 }
-watch(tab, async (t) => { if (t === 'graph' && !graphTabLoaded.value) { graphAll.value = await architectureOverview(); graphTabLoaded.value = true; } });
+async function loadGraph() {
+  if (graphLoading.value) return;
+  graphLoading.value = true;
+  graphError.value = '';
+  try {
+    graphAll.value = await architectureOverview();
+    graphTabLoaded.value = true;
+  } catch (e) {
+    graphError.value = e?.message || '网络错误';
+  } finally {
+    graphLoading.value = false;
+  }
+}
+watch(tab, (t) => { if (t === 'graph' && !graphTabLoaded.value) loadGraph(); });
 
 // 弹窗表单
 const conceptDlg = ref(false); const editMode = ref(false);

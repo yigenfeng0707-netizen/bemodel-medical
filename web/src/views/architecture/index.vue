@@ -6,7 +6,7 @@
         <div class="stat-label">{{ s.label }}</div>
       </el-card>
     </div>
-    <el-card shadow="never">
+    <el-card v-loading="archLoading" shadow="never" element-loading-text="全景数据加载中…">
       <template #header>
         <div class="card-header">
           <el-radio-group v-model="viewMode">
@@ -24,17 +24,24 @@
           </div>
         </div>
       </template>
-      <div v-if="viewMode === 'entities'" class="graph-tip">拖拽平移 · 滚轮缩放 · 点节点跳转对应页面</div>
-      <GraphCanvas v-if="viewMode === 'entities'" :nodes="graphNodes" :edges="graphEdges" layout="none" :height="chartHeight" :compact="isMobile" :tooltip-formatter="tip" @node-click="onNodeClick" />
-      <div v-else class="layers">
-        <div v-for="layer in LAYERS" :key="layer.title" class="layer-col">
-          <div class="layer-title" :style="{ background: layer.color }">{{ layer.title }}</div>
-          <div v-for="n in layer.items" :key="n.label" class="layer-node" @click="n.route && $router.push(n.route)">
-            <b>{{ n.label }}</b><span>{{ n.desc }}</span>
+      <!-- 加载失败显式提示 + 重试：失败时不再留一片空白画布（线上偶发空白排查） -->
+      <el-alert v-if="archError" type="error" :closable="false" style="margin-bottom:8px">
+        <template #title>全景数据加载失败：{{ archError }}</template>
+        <el-button size="small" type="primary" plain @click="loadOverview">重试</el-button>
+      </el-alert>
+      <template v-else>
+        <div v-if="viewMode === 'entities'" class="graph-tip">拖拽平移 · 滚轮缩放 · 点节点跳转对应页面</div>
+        <GraphCanvas v-if="viewMode === 'entities'" :nodes="graphNodes" :edges="graphEdges" layout="none" :height="chartHeight" :compact="isMobile" :tooltip-formatter="tip" @node-click="onNodeClick" />
+        <div v-else class="layers">
+          <div v-for="layer in LAYERS" :key="layer.title" class="layer-col">
+            <div class="layer-title" :style="{ background: layer.color }">{{ layer.title }}</div>
+            <div v-for="n in layer.items" :key="n.label" class="layer-node" @click="n.route && $router.push(n.route)">
+              <b>{{ n.label }}</b><span>{{ n.desc }}</span>
+            </div>
           </div>
+          <div class="layer-arrows">→ 语义逐层向上收敛，物理逐层向下自治 →</div>
         </div>
-        <div class="layer-arrows">→ 语义逐层向上收敛，物理逐层向下自治 →</div>
-      </div>
+      </template>
     </el-card>
     <el-card shadow="never" class="mb12" style="margin-top:12px">
       <div class="value-cards">
@@ -180,7 +187,21 @@ const LAYERS = [
     { label: 'AI 沙盒', desc: '三臂对照 / 推演沙盘', route: '/lab' },
   ] },
 ];
-onMounted(async () => { data.value = await architectureOverview(); });
+const archLoading = ref(false);
+const archError = ref('');
+async function loadOverview() {
+  if (archLoading.value) return;
+  archLoading.value = true;
+  archError.value = '';
+  try {
+    data.value = await architectureOverview();
+  } catch (e) {
+    archError.value = e?.message || '网络错误';
+  } finally {
+    archLoading.value = false;
+  }
+}
+onMounted(loadOverview);
 </script>
 
 <style scoped>

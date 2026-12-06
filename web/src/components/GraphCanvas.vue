@@ -27,6 +27,8 @@ const emit = defineEmits(['node-click']);
 const el = ref(null);
 let chart = null;
 let ro = null;
+// 自愈重试余额：数据非空时 setOption 成功必会同步创建 canvas 层，若仍未创建则下一帧重试
+let healRetries = 0;
 
 // 尊重系统「减少动态效果」偏好：关闭力导向布局动画
 const reduceMotion = typeof window !== 'undefined'
@@ -59,15 +61,49 @@ function render() {
       force: props.layout === 'force' ? { repulsion: compact ? 120 : 220, edgeLength: compact ? [40, 100] : [60, 140], gravity: 0.08 } : undefined,
     }],
   }, true);
+  // 线上偶发空白自愈：数据非空时 canvas 层仍未创建（首帧绘制竞态/0 尺寸初始化）→
+  // 下一帧强制 resize 后重设，最多 3 次；空数据时 zrender 本就不建层，属正常状态不重试
+  const hasData = props.nodes.length > 0 || props.edges.length > 0;
+  if (hasData && !el.value.querySelector('canvas')) {
+    if (healRetries > 0) {
+      healRetries--;
+      requestAnimationFrame(() => { if (chart) { chart.resize(); render(); } });
+    }
+  } else if (hasData) {
+    healRetries = 3;
+  }
 }
-onMounted(() => {
+
+function initChart() {
+  if (chart || !el.value) return;
   chart = echarts.init(el.value);
   chart.on('click', (p) => { if (p.dataType === 'node') emit('node-click', p.data); });
-  ro = new ResizeObserver(() => chart && chart.resize());
-  ro.observe(el.value);
+  healRetries = 3;
   render();
+}
+
+// iframe/后台标签页期间 requestAnimationFrame 被节流可能吞掉首帧：回到可见时强制重排重绘
+function onVisibilityChange() {
+  if (!document.hidden && chart) chart.resize();
+}
+
+onMounted(() => {
+  // 容器尚无尺寸（隐藏容器/未完成布局）时推迟 init，等 ResizeObserver 报告有效尺寸再初始化，
+  // 避免 0×0 首帧后不重绘的空白画布
+  if (el.value.clientWidth > 0 && el.value.clientHeight > 0) initChart();
+  ro = new ResizeObserver(() => {
+    if (!el.value) return;
+    if (chart) chart.resize();
+    else if (el.value.clientWidth > 0 && el.value.clientHeight > 0) initChart();
+  });
+  ro.observe(el.value);
+  document.addEventListener('visibilitychange', onVisibilityChange);
 });
 watch(() => [props.nodes, props.edges, props.layout, props.compact], render, { deep: true });
-onUnmounted(() => { ro && ro.disconnect(); chart && chart.dispose(); });
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  ro && ro.disconnect();
+  chart && chart.dispose();
+});
 defineExpose({ resize: () => chart && chart.resize() });
 </script>

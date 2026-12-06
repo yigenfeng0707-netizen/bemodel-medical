@@ -20,15 +20,19 @@ export const simRouter = express.Router();
 // ==================== 架构全貌（实体全景数据） ====================
 archRouter.get('/overview', async (req, res) => {
   const nodes = [], edges = [];
-  const domains = await platform.prepare('SELECT * FROM bm_domain ORDER BY sort').all();
-  const concepts = await platform.prepare('SELECT * FROM bm_concept ORDER BY code').all();
+  // 基础查询并行执行（R5 图谱排查）：跨境链路单查询 300–500ms、偶发多秒，串行会放大 7 倍，
+  // 是图谱页长时间空白的根因之一；连接池上限 5，多余的查询短暂排队，总耗时仍≈一次往返
+  const [domains, concepts, datasources, tables, rules, metrics, mappings, relations] = await Promise.all([
+    platform.prepare('SELECT * FROM bm_domain ORDER BY sort').all(),
+    platform.prepare('SELECT * FROM bm_concept ORDER BY code').all(),
+    platform.prepare('SELECT * FROM bm_datasource ORDER BY id').all(),
+    platform.prepare('SELECT * FROM bm_physical_table ORDER BY ds_code, table_name').all(),
+    platform.prepare("SELECT rule_code, name, concept_code FROM bm_rule WHERE status='PUBLISHED'").all(),
+    platform.prepare('SELECT metric_code, name, concept_code FROM bm_metric').all(),
+    platform.prepare("SELECT * FROM bm_mapping WHERE status='ACTIVE'").all(),
+    platform.prepare('SELECT * FROM bm_relation').all(),
+  ]);
   const conceptSet = new Set(concepts.map(c => c.code));
-  const conceptByCode = new Map(concepts.map(c => [c.code, c]));
-  const datasources = await platform.prepare('SELECT * FROM bm_datasource ORDER BY id').all();
-  const tables = await platform.prepare('SELECT * FROM bm_physical_table ORDER BY ds_code, table_name').all();
-  const rules = await platform.prepare("SELECT rule_code, name, concept_code FROM bm_rule WHERE status='PUBLISHED'").all();
-  const metrics = await platform.prepare('SELECT metric_code, name, concept_code FROM bm_metric').all();
-  const mappings = await platform.prepare("SELECT * FROM bm_mapping WHERE status='ACTIVE'").all();
 
   for (const d of domains) nodes.push({ id: `D:${d.code}`, type: 'DOMAIN', name: d.name, code: d.code, layer: 1 });
   for (const c of concepts) {
@@ -51,7 +55,7 @@ archRouter.get('/overview', async (req, res) => {
   }
   // 概念→域 / 概念→概念 / 概念→物理表
   const relGroup = new Map();
-  for (const r of await platform.prepare('SELECT * FROM bm_relation').all()) {
+  for (const r of relations) {
     if (!conceptSet.has(r.from_concept) || !conceptSet.has(r.to_concept)) continue;
     const key = `${r.from_concept}|${r.to_concept}`;
     const g = relGroup.get(key) || { from: `C:${r.from_concept}`, to: `C:${r.to_concept}`, kind: 'RELATION', names: [], axioms: new Set(), inverseOf: null };
