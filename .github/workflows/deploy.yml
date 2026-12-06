@@ -53,20 +53,8 @@ jobs:
     env:
       MS_TOKEN: ${{ secrets.MODELSCOPE_TOKEN }}
       STUDIO: ${{ vars.MS_STUDIO_NAME || 'bemodel-medical' }}
-      SECURITY_ROTATE_HASHES: ${{ secrets.SECURITY_ROTATE_HASHES }}
-      SECURITY_CREATE_USERS: ${{ secrets.SECURITY_CREATE_USERS }}
-      SECURITY_DELETE_USERS: ${{ secrets.SECURITY_DELETE_USERS }}
-      CORS_ORIGINS: ${{ secrets.CORS_ORIGINS }}
-      PG_HOST: ${{ secrets.PG_HOST }}
-      PG_PORT: ${{ secrets.PG_PORT }}
-      PG_USER: ${{ secrets.PG_USER }}
-      PG_PASSWORD: ${{ secrets.PG_PASSWORD }}
-      PG_ADMIN_DB: ${{ secrets.PG_ADMIN_DB }}
-      PG_SSL: ${{ secrets.PG_SSL }}
-      JWT_SECRET: ${{ secrets.JWT_SECRET }}
-      APP_SECRET_KEY: ${{ secrets.APP_SECRET_KEY }}
-      # 转发链诊断端点（/api/diag/xff）的令牌：未配置时该端点不存在；诊断完成后可移除
-      DIAG_TOKEN: ${{ secrets.DIAG_TOKEN }}
+      # 运行时密钥（PG_* / JWT_SECRET / APP_SECRET_KEY / DIAG_TOKEN 等）已迁移到魔搭「空间 Secrets」，
+      # 由平台在容器启动时直接注入环境变量，不再经本工作流写入创空间仓库（R2 密钥迁移）
     steps:
       - uses: actions/checkout@v4
 
@@ -119,24 +107,10 @@ jobs:
           cp ../embed/package.json ../embed/package-lock.json ../embed/server.mjs embed/
           rm -rf web/dist
           cp -r ../web/dist web/dist
-          # 运行时配置注入：仓库 Secrets → server/.env（容器启动 loadDotEnv 加载；
-          # 空间 Secrets 优先级更高不会被覆盖）。
-          # BUILD_SHA 是构建标识：/api/health 原样返回，供下方 wait 步确认「本次 commit 的实例」已在线
+          # 运行时密钥来自魔搭空间 Secrets（平台注入容器环境变量，入口脚本日志会打印每项来源）。
+          # 本文件只携带构建标识：/api/health 原样返回 BUILD_SHA，供下方 wait 步确认「本次 commit 的实例」已在线
           echo "BUILD_SHA=${GITHUB_SHA}" > server/.env
-          if [ -n "$SECURITY_ROTATE_HASHES" ]; then echo "SECURITY_ROTATE_HASHES=$SECURITY_ROTATE_HASHES" >> server/.env; fi
-          if [ -n "$SECURITY_CREATE_USERS" ]; then echo "SECURITY_CREATE_USERS=$SECURITY_CREATE_USERS" >> server/.env; fi
-          if [ -n "$SECURITY_DELETE_USERS" ]; then echo "SECURITY_DELETE_USERS=$SECURITY_DELETE_USERS" >> server/.env; fi
-          if [ -n "$CORS_ORIGINS" ]; then echo "CORS_ORIGINS=$CORS_ORIGINS" >> server/.env; fi
-          if [ -n "$PG_HOST" ]; then echo "PG_HOST=$PG_HOST" >> server/.env; fi
-          if [ -n "$PG_PORT" ]; then echo "PG_PORT=$PG_PORT" >> server/.env; fi
-          if [ -n "$PG_USER" ]; then echo "PG_USER=$PG_USER" >> server/.env; fi
-          if [ -n "$PG_PASSWORD" ]; then echo "PG_PASSWORD=$PG_PASSWORD" >> server/.env; fi
-          if [ -n "$PG_ADMIN_DB" ]; then echo "PG_ADMIN_DB=$PG_ADMIN_DB" >> server/.env; fi
-          if [ -n "$PG_SSL" ]; then echo "PG_SSL=$PG_SSL" >> server/.env; fi
-          if [ -n "$JWT_SECRET" ]; then echo "JWT_SECRET=$JWT_SECRET" >> server/.env; fi
-          if [ -n "$APP_SECRET_KEY" ]; then echo "APP_SECRET_KEY=$APP_SECRET_KEY" >> server/.env; fi
-          if [ -n "$DIAG_TOKEN" ]; then echo "DIAG_TOKEN=$DIAG_TOKEN" >> server/.env; fi
-          echo "server/.env runtime overrides injected (BUILD_SHA=${GITHUB_SHA::7}):"
+          echo "server/.env contents (values masked):"
           sed 's/=.*/=<set>/' server/.env
           # 平台 meta（README.md 卡片头 / .gitattributes）保持不动
 
