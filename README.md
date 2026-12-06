@@ -308,6 +308,10 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
 
 **测试**：新增 `test/observability.test.js` 10 项（JSON 行形状、脱敏、请求 ID 回带、错误信封、业务异常不记 error 日志、trust proxy 网段解析、全局限流 429）；MCP 限流用例同步收紧到 60。本地全量 188/188 通过（CI 门禁在 ubuntu + PostgreSQL 16 服务容器复跑同一套件）。
 
+**线上复验（2026-12-06）**：`scripts/verify/live-verify.mjs` 17/17 通过（`build` 与提交一致）；`/api/health` 与登录响应均回带 `X-Request-Id`（16 位十六进制）；登录限流头 `Ratelimit-Limit: 15` 正常。Monitor 工作流手动触发实测：门控（部署进行中跳过）、`checks ok: home / gzip / health code:0 build=<HEAD>`、就绪检查按 6 小时门控跳过，全链路符合设计；告警链路以演练 Issue 验证（incident 标签 + 指派 + 关闭 + 删除）。浏览器层（独立 CDP 实例）：default 与 gzip 两种协商模式登录后访问懒加载路由，表格出数据、截图存档。
+
+**Monitor 首轮实测抓出并修复的两个假绿/哑警报缺陷**：① 门控步把输出只 echo 到日志而未写入 `$GITHUB_OUTPUT`，下游条件全部读空、检查被静默跳过而工作流仍然变绿；② 仓库不存在 `incident` 标签时 `gh issue create --label` 整体失败，真实事故时告警发不出去（现告警步先幂等自建标签，仓库也已建好该标签）。
+
 ## 线上复验脚本（scripts/verify/）
 
 每次部署后的三层复验。账号口令一律从环境变量读取（`BEMODEL_DEMO_PASSWORD`，只读演示账号），不写入任何文件：
