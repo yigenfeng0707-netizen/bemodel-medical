@@ -563,7 +563,7 @@ simRouter.post('/run', async (req, res) => {
 export const mcpHandler = express.Router();
 // MCP 端点限流：密钥暴力尝试的减速带（每分钟 60 次）。
 // R3-2 已按线上实测配置 trust proxy，按真实客户端 IP 计数，从 R1 的 120 收紧到 60
-export const mcpLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: 'MCP 请求过于频繁，请稍后再试' });
+export const mcpLimiter = rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.MCP_RATELIMIT_MAX || '60', 10), standardHeaders: true, legacyHeaders: false, message: 'MCP 请求过于频繁，请稍后再试' });
 // MCP 端点 API Key 校验：缺失 MCP_API_KEY 或请求头不匹配则拒绝（常量时间比较，不泄露匹配进度）
 mcpHandler.use((req, res, next) => {
   if (!config.mcpApiKey) return res.status(200).json({ code: 500, msg: 'MCP 端点未配置 API Key（MCP_API_KEY），拒绝访问', data: null });

@@ -49,13 +49,13 @@ app.use(cors({ origin: config.corsOrigins }));
 // 反向代理信任链（R3-2）：按网段信任魔搭网关（线上实测结论见 config.js parseTrustProxy），
 // 使限流与审计里的 IP 是真实客户端地址，而不是网关的 21.0.0.1
 app.set('trust proxy', config.trustProxy);
-// 登录接口限流：15 次/分钟
-const loginLimiter = rateLimit({ windowMs: 60 * 1000, max: 15, standardHeaders: true, legacyHeaders: false, message: '登录请求过于频繁，请稍后再试' });
-// 注册接口限流：5 次/小时/IP（防批量注册）
-const registerLimiter = rateLimit({ windowMs: 3600 * 1000, max: 5, standardHeaders: true, legacyHeaders: false, message: '注册请求过于频繁，请稍后再试' });
+// 登录接口限流：15 次/分钟（LOGIN_RATELIMIT_MAX 可覆盖，压测/演练时调高，默认不变）
+const loginLimiter = rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.LOGIN_RATELIMIT_MAX || '15', 10), standardHeaders: true, legacyHeaders: false, message: '登录请求过于频繁，请稍后再试' });
+// 注册接口限流：5 次/小时/IP（防批量注册；REGISTER_RATELIMIT_MAX 可覆盖）
+const registerLimiter = rateLimit({ windowMs: 3600 * 1000, max: parseInt(process.env.REGISTER_RATELIMIT_MAX || '5', 10), standardHeaders: true, legacyHeaders: false, message: '注册请求过于频繁，请稍后再试' });
 // 全局限流：每 IP 每分钟 600 次（R3-2）——只拦滥用，不误伤同一出口的机构用户；
-// 超限返回 429 + 信封，前端拦截器按 body.msg 提示
-const globalLimiter = rateLimit({ windowMs: 60 * 1000, max: 600, standardHeaders: true, legacyHeaders: false, message: '请求过于频繁，请稍后再试' });
+// 超限返回 429 + 信封，前端拦截器按 body.msg 提示（GLOBAL_RATELIMIT_MAX 可覆盖，压测时调高）
+const globalLimiter = rateLimit({ windowMs: 60 * 1000, max: parseInt(process.env.GLOBAL_RATELIMIT_MAX || '600', 10), standardHeaders: true, legacyHeaders: false, message: '请求过于频繁，请稍后再试' });
 app.use(globalLimiter);
 
 // ---------- 路由 ----------
