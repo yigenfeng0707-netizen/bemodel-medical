@@ -42,12 +42,14 @@ jobs:
           STATUS=$(curl -sS -m 20 "https://modelscope.cn/api/v1/studio/$OWNER/$STUDIO/status" \
             | python3 -c 'import sys,json;print(json.load(sys.stdin)["Data"]["Status"])' 2>/dev/null || echo Unknown)
           echo "studio status=$STATUS, deploy runs active=$((DEPLOYING+QUEUED))"
+          # 步骤输出必须写 GITHUB_OUTPUT：只 echo 到日志的话，下游 if 读到的 outputs.judge 是空串，
+          # 所有检查会被静默跳过而工作流仍然变绿（假绿）
           if [ "$((DEPLOYING+QUEUED))" -gt 0 ]; then
-            echo "judge=skip"; echo "reason=deploy workflow in progress"; exit 0; fi
+            echo "judge=skip" >> "$GITHUB_OUTPUT"; echo "reason=deploy workflow in progress" >> "$GITHUB_OUTPUT"; exit 0; fi
           case "$STATUS" in
-            Running)         echo "judge=yes" ;;
-            *Fail*|*Error*)  echo "judge=yes"; echo "reason=studio status $STATUS（平台构建失败=站点不可用）" ;;
-            *)               echo "judge=skip"; echo "reason=studio status $STATUS（重建窗口）" ;;
+            Running)         echo "judge=yes" >> "$GITHUB_OUTPUT" ;;
+            *Fail*|*Error*)  echo "judge=yes" >> "$GITHUB_OUTPUT"; echo "reason=studio status $STATUS（平台构建失败=站点不可用）" >> "$GITHUB_OUTPUT" ;;
+            *)               echo "judge=skip" >> "$GITHUB_OUTPUT"; echo "reason=studio status $STATUS（重建窗口）" >> "$GITHUB_OUTPUT" ;;
           esac
 
       # ---------- 常规检查 ----------
