@@ -66,7 +66,7 @@ push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（P
 
 运行时密钥：全部来自魔搭「空间 Secrets」（平台在容器启动时注入环境变量，入口脚本日志会打印每项来源）。`server/.env` 只携带 `BUILD_SHA` 构建标识，**不含有任何密钥**；创空间仓库历史中的旧 `.env` 明文已全部轮换失效（PG 密码经 Neon API 重置，JWT / APP_SECRET_KEY 换新并重加密数据源密文，账号口令直更数据库）。账号对齐（`SECURITY_*`）已停止注入——账号已落库，后续变更直接改数据库或经空间 Secrets 配置。
 
-**邮箱注册**：登录页支持「邮箱注册」，注册即创建 `VIEWER`（只读）账号并自动登录（`POST /api/auth/register`，bcrypt cost=12、邮箱格式与唯一性校验、注册限流 5 次/小时/IP、密码策略 ≥12 位且不含邮箱/弱口令）。可用 `REGISTRATION_ENABLED=false` 关闭注册。
+**邮箱注册**：登录页支持「邮箱注册」，注册即创建 `VIEWER`（只读）账号并自动登录（`POST /api/auth/register`，bcrypt cost=12、邮箱格式与唯一性校验、注册限流 5 次/小时/IP、密码策略 ≥12 位且不含邮箱/弱口令）。**R4-5（D3 决策，2026-12-06）：试用期默认关闭自助注册**——仅 `REGISTRATION_ENABLED=true` 时开放，账号由管理员建号；注册入口随 `/api/health` 的 `registration` 字段显隐，需要开放时在空间 Secrets 配置该变量即可，无需改前端。
 
 > **部署数据生命周期（重要）**：魔搭创空间每次部署会重建容器，容器内 PostgreSQL（`/var/lib/postgresql/data`，无外部持久卷）随之重置——业务演示库由启动播种重建，但**用户注册/写入的数据不跨部署持久**。因此生产环境**不**播种演示口令账号（`admin123` 等）；若要长期保留注册账号/业务数据，需接入外部持久化 PostgreSQL。
 
@@ -101,6 +101,8 @@ cd server && npm test   # 178 个测试，需可连接的 PostgreSQL（PG_HOST/P
 - 覆盖：纯函数（JSON 容错解析/余弦/切分/状态机/脱敏/密钥常量时间比较）、本体集成（16 域 44 概念种子、继承防环、传递闭包、自检）、lab 沙箱（16 表克隆、裂缝数字契约 5 笔/¥205、工具契约）、向量端点探活（生产同款「仅 /v1/embeddings」契约）、静态资源托管回归（预压缩协商 / `Vary` 合并 / 缓存策略 / `..` 路径 403 / SPA 回退，`test/staticAssets.test.js`）、健康检查与探针路由（存活 / 就绪 / 转发链诊断，`test/health.test.js`）、连接池参数与超时（`test/pgPool.test.js`）、优雅停机（`test/lifecycle.test.js`）、MCP 限流与鉴权（`test/mcpLimiter.test.js`）、以及 auth/cs/flow/gov/knowledge/link/release 各模块集成测试。
 - CI 门禁：`deploy.yml` 的 `server-test` 作业在 PostgreSQL 16 服务容器里跑同一套测试（`--test-concurrency=2`），通过后才执行部署。
 
+**前端单测与 lint（R4-2）**：`web/` 引入 Vitest（2.x，适配 vite 5）+ jsdom 与 ESLint（flat config + eslint-plugin-vue）。`cd web && npm test` 覆盖登录态存储（pinia user store 持久化/角色 getters/登出清理）、请求拦截器（X-Token 注入、code 信封解包、401 清登录态）、断点判断（<768 / 768-991 / ≥992 与 resize 响应）、全局加载态（在途计数与收尾）；`npm run lint` 0 error（排版类规则按存量风格关闭，语义类全开——首轮 lint 即抓出 openDetail 引用未定义 `loadGraph` 的存量运行时 bug）。CI 新增 `web-test` 作业作为部署门禁。
+
 ## 前端：三端适配与生产验收
 
 前端（`web/`）是**同一套代码服务手机 / 平板 / 电脑**的，不靠 UA 判断，也不做三套模板。
@@ -125,6 +127,8 @@ cd server && npm test   # 178 个测试，需可连接的 PostgreSQL（PG_HOST/P
 - **无障碍**：图标按钮带 `aria-label`，手机端可点卡片支持键盘（`role="button"` + Enter/Space）。
 - **按需引入**：Element Plus 只注册真实使用的组件、ECharts 只引入关系图所需模块，首屏 JS+CSS **831.6KB → 507KB（gzip）**。
   > Element Plus 中 `ElAside/ElHeader/ElMain/ElCheckboxGroup/ElCollapseItem/ElDescriptionsItem/ElDropdownItem/ElDropdownMenu/ElFormItem/ElMenuItem/ElOption/ElRadioButton/ElRadioGroup/ElStep/ElTabPane/ElTableColumn/ElTimelineItem` 是 `withNoopInstall`（install 为空函数），必须由父组件连带注册；漏注册时 Vue 会渲染成 `<el-xxx>` 原生标签。
+- **全局加载态（R4-1）**：`web/src/api/progress.js` 按请求在途计数驱动顶部进度条（渐近 95%、完成推满后淡出），在 axios 拦截器统一挂接，页面局部 loading 不受影响。
+- **图表提示框 XSS 缓解（R4-4）**：ECharts 5.6.0 有中危 XSS 公告（HTML 提示框注入面）。`GraphCanvas` 的 tooltip 改 `renderMode: 'richText'`——提示框在 canvas 内绘制、不生成 DOM，数据值不再拼进 HTML（换行用 `\n`）；6.x 升级另开一轮并以 54 项回归加人工看图验收。
 
 ### 静态资源压缩与缓存（生产形态）
 
@@ -142,13 +146,15 @@ cd server && npm test   # 178 个测试，需可连接的 PostgreSQL（PG_HOST/P
 ### 响应式回归验收（CI 可用）
 
 ```bash
-cd web && npm i -D playwright && npx playwright install chromium
-cd web && npm run dev            # 另开终端
+cd web && npx playwright install chromium   # devDependency 已含 playwright，钉 1.64.0（chromium-1248）
+cd web && npm run dev            # 另开终端（dev 模式服务端同时跑在 18080，vite 代理 /api）
 cd web && npm run test:responsive # 18 路由 × 3 档视口 = 54 项检查
 ```
 
 检查项：页面级横向溢出、越界元素（已排除 Element Plus 自管的 transform 滚动容器，避免误报）、
 未注册组件、页面空白、控制台错误。任一不通过退出码为 1。
+CI 的 `web-responsive` 作业（R4-3）跑同一套检查作为部署门禁：起 dev 模式服务端（PostgreSQL 服务容器）
+与 vite dev server，Playwright 全量扫完才允许部署。
 截图与度量报告输出到 `web/test/responsive/report/`（不入库）。
 
 ## 生产验收（实测记录）
@@ -311,6 +317,14 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
 **线上复验（2026-12-06）**：`scripts/verify/live-verify.mjs` 17/17 通过（`build` 与提交一致）；`/api/health` 与登录响应均回带 `X-Request-Id`（16 位十六进制）；登录限流头 `Ratelimit-Limit: 15` 正常。Monitor 工作流手动触发实测：门控（部署进行中跳过）、`checks ok: home / gzip / health code:0 build=<HEAD>`、就绪检查按 6 小时门控跳过，全链路符合设计；告警链路以演练 Issue 验证（incident 标签 + 指派 + 关闭 + 删除）。浏览器层（独立 CDP 实例）：default 与 gzip 两种协商模式登录后访问懒加载路由，表格出数据、截图存档。
 
 **Monitor 首轮实测抓出并修复的两个假绿/哑警报缺陷**：① 门控步把输出只 echo 到日志而未写入 `$GITHUB_OUTPUT`，下游条件全部读空、检查被静默跳过而工作流仍然变绿；② 仓库不存在 `incident` 标签时 `gh issue create --label` 整体失败，真实事故时告警发不出去（现告警步先幂等自建标签，仓库也已建好该标签）。
+
+### 11. 前端质量与体验（R4，2026-12-06）
+
+- **全局加载态**：请求在途计数驱动顶部进度条（渐近 95% → 完成推满 → 淡出），axios 拦截器统一挂接；线上实测登录请求期间进度条正常出现。
+- **注册策略（D3）**：试用期关闭自助注册——`REGISTRATION_ENABLED` 改为显式 `=true` 才开放；`/api/health` 下发 `registration` 字段，登录页据此显隐注册入口。线上实测：`registration:false`、注册接口返回「注册功能未开放」、登录页无注册入口且显示关闭说明。
+- **echarts 提示框 XSS 缓解**：`renderMode: 'richText'`（canvas 内绘制，不生成 DOM）。同构建本地实测：悬停节点不产生任何含图表提示文案的 HTML 弹层。
+- **测试门禁**：web-test（ESLint 0 error + Vitest 15 项）与 web-responsive（Playwright 54 项三端回归）进入 CI 部署门禁，与本批 server-test 一起通过后部署。首轮 lint 抓出并修复 `openDetail` 引用未定义 `loadGraph` 的存量运行时 bug。
+- **已知问题（待查，非 R4 引入）**：线上（经魔搭 wrapper 的 iframe）图谱画布偶发空白——同一构建本地生产模式 4/4 正常渲染、线上同一账号重复访问结果不稳定，与角色无关；zrender 根节点存在但 canvas 层未创建，疑似首帧绘制竞态，另开排查（R4 前的线上验证从未打开过图谱 tab，故此前未暴露）。
 
 ## 线上复验脚本（scripts/verify/）
 
