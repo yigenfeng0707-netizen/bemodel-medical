@@ -102,6 +102,8 @@ jobs:
           echo "previous completed monitor run: $PREV"
           if [ "$PREV" != "failure" ]; then
             echo "连续失败计数 1/2，暂不告警（连续 2 次才创建 Issue）"; exit 0; fi
+          # 标签不存在会让 gh issue create 整体失败（告警发不出去），先幂等自建
+          gh label create incident -R "$REPO" --color B60105 --description "线上监控告警（连续 2 次检查失败）" 2>/dev/null || true
           STATUS=$(curl -sS -m 20 "https://modelscope.cn/api/v1/studio/$OWNER/$STUDIO/status" \
             | python3 -c 'import sys,json;print(json.load(sys.stdin)["Data"]["Status"])' 2>/dev/null || echo unknown)
           HEALTH=$(curl -sS -m 20 -A "$UA" "$SITE/api/health" | head -c 300 || echo unreachable)
