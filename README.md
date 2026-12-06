@@ -61,17 +61,19 @@ cd web && npm install && npm run dev
 
 push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（PostgreSQL 服务容器里的服务端全量测试，失败则不部署），再由 CI `npm ci && npm run build` 重建前端（校验 X-Token 拦截器，杜绝 dist 漏重建）→ 组装部署子集（Dockerfile / server / embed / web/dist，保留平台 meta）→ 推送创空间 master → `POST /openapi/v1/studios/.../deploy` 触发构建 → 轮询状态，直到线上入口 hash 与 `/api/health` 返回的 `build`（本次 commit，经 `server/.env` 的 `BUILD_SHA` 注入）都与本次构建一致——纯后端改动的入口 hash 不变，只比对入口 hash 会让旧实例立刻满足条件、CI 在平台重建期间就报成功。需在仓库 Secrets 配置 `MODELSCOPE_TOKEN`（魔搭访问令牌，写权限）；`keepalive.yml` 每 6 小时带浏览器 UA ping 双地址防休眠，并以 `--fail` 断言 `/api/health` 返回 `code:0`（站点故障时工作流失败并触发 GitHub 邮件告警）；`security-audit.yml` 每周对 server / web / embed 跑 `npm audit --omit=dev --audit-level=high`，高危（high）及以上公告即失败告警。改前端后无需手动 build——CI 会重建；本地直推创空间时仍须先 `cd web && npm run build`。
 
-运行时安全配置注入：仓库 Secrets `SECURITY_ROTATE_HASHES` / `SECURITY_CREATE_USERS` / `SECURITY_DELETE_USERS` / `CORS_ORIGINS` 非空时，CI 会写入部署子集 `server/.env`（`.dockerignore` 精确放行），容器启动时由 `loadDotEnv` 加载并执行账号轮换/创建/删除（`server/src/userAdmin.js`）；空间 Secrets 优先级更高不会被覆盖，轮换完成后删除对应 Secrets 即失效。
+运行时密钥：全部来自魔搭「空间 Secrets」（平台在容器启动时注入环境变量，入口脚本日志会打印每项来源）。`server/.env` 只携带 `BUILD_SHA` 构建标识，**不含有任何密钥**；创空间仓库历史中的旧 `.env` 明文已全部轮换失效（PG 密码经 Neon API 重置，JWT / APP_SECRET_KEY 换新并重加密数据源密文，账号口令直更数据库）。账号对齐（`SECURITY_*`）已停止注入——账号已落库，后续变更直接改数据库或经空间 Secrets 配置。
 
 **邮箱注册**：登录页支持「邮箱注册」，注册即创建 `VIEWER`（只读）账号并自动登录（`POST /api/auth/register`，bcrypt cost=12、邮箱格式与唯一性校验、注册限流 5 次/小时/IP、密码策略 ≥12 位且不含邮箱/弱口令）。可用 `REGISTRATION_ENABLED=false` 关闭注册。
 
-> **部署数据生命周期（重要）**：魔搭创空间每次部署会重建容器，容器内 PostgreSQL（`/var/lib/postgresql/data`，无外部持久卷）随之重置——业务演示库由启动播种重建，但**用户注册/写入的数据不跨部署持久**。因此生产环境**不**播种演示口令账号（`admin123` 等），账号统一由 `SECURITY_CREATE_USERS`（UPSERT，Secret 为真相源）在每次启动时对齐；若要长期保留注册账号/业务数据，需接入外部持久化 PostgreSQL。
+> **部署数据生命周期（重要）**：魔搭创空间每次部署会重建容器，容器内 PostgreSQL（`/var/lib/postgresql/data`，无外部持久卷）随之重置——业务演示库由启动播种重建，但**用户注册/写入的数据不跨部署持久**。因此生产环境**不**播种演示口令账号（`admin123` 等）；若要长期保留注册账号/业务数据，需接入外部持久化 PostgreSQL。
 
 **外部持久化 PostgreSQL（长期保留数据，可选）**：默认容器内 PG 每次部署重置。要长期保留注册账号/业务数据，接入外部托管 PG（推荐 Neon 免费版，支持多 database）即可，应用代码零改动：
 1. Neon（https://neon.tech）新建项目，取得连接信息（host/port/user/password/admin 库名）
-2. 仓库 Secrets 配置 `PG_HOST` `PG_PORT` `PG_USER` `PG_PASSWORD` `PG_ADMIN_DB`（默认 `neondb`）`PG_SSL=true` `JWT_SECRET` `APP_SECRET_KEY`（密钥可用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 生成）；可选 `PG_POOL_MAX`（每个连接池的上限，默认 5）、`PG_IDLE_TIMEOUT_MS`（空闲连接保留时长，默认 60000，见「生产验收」第 8 节）、`PG_CONNECT_TIMEOUT_MS`（获取连接超时，默认 10000）与 `PG_QUERY_TIMEOUT_MS`（单条查询超时，默认 120000）
+2. 在魔搭创空间「空间 Secrets」配置 `PG_HOST` `PG_PORT` `PG_USER` `PG_PASSWORD` `PG_ADMIN_DB`（默认 `neondb`）`PG_SSL=true` `JWT_SECRET` `APP_SECRET_KEY`（密钥可用 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 生成；`APP_SECRET_KEY` 一旦用于加密数据源凭据不可随意轮换）；可选 `PG_POOL_MAX`（每个连接池的上限，默认 5）、`PG_IDLE_TIMEOUT_MS`（空闲连接保留时长，默认 60000，见「生产验收」第 8 节）、`PG_CONNECT_TIMEOUT_MS`（获取连接超时，默认 10000）与 `PG_QUERY_TIMEOUT_MS`（单条查询超时，默认 120000）
 3. push 触发部署；`entrypoint.sh` 检测到 `PG_HOST` 非本地即跳过容器内 PG 自举，直接连外部 PG，并自动建库/播种
 4. 验收：注册一个账号 → 再触发一次部署 → 该账号仍能登录（即持久化成功）
+
+**每日备份与恢复（R2）**：私有仓库 [bemodel-backup](https://github.com/yigenfeng0707-netizen/bemodel-backup) 的 `Daily Backup` 工作流每天北京时间 02:30 用 pg_dump 18（与服务端 PG 18 同版本）导出 Neon 生产分支全部非模板库，AES-256 加密后上传到该私有仓库的 Release；保留最近 14 个每日 + 8 个每周备份，包内 `manifest.txt` 记录各表行数供恢复后比对。恢复步骤见该仓库 README；恢复演练的实测记录见「生产验收」第 9 节。
 
 演示账号（仅用于本地复现环境，与原版 V26/V29 一致）：
 
@@ -280,6 +282,18 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
 60s 远小于托管库的自动休眠窗口，不会让数据库因空闲连接而保持唤醒。
 
 容器实测（发一次请求后空闲 16 秒，超过驱动的 10s 默认值）：改动前应用到数据库的连接 1 → 0，改动后保持 1。
+
+### 9. 每日备份与恢复演练（R2，2026-12-06）
+
+**备份机制**：私有仓库 [bemodel-backup](https://github.com/yigenfeng0707-netizen/bemodel-backup) 的 `Daily Backup` 工作流每天北京时间 02:30 运行——在 `postgres:18-alpine` 容器里用 pg_dump 18（与服务端 PG 18 同版本）导出 Neon 生产分支全部非模板库（平台库 + 九个业务库 + neondb），gpg AES-256 加密打包上传到该私有仓库的 Release，包内 `manifest.txt` 记录每张表的行数。保留最近 14 个每日 + 8 个每周（周日）备份，过期自动删除。备份工作流跑在备份仓库自身、用其 `GITHUB_TOKEN` 上传，不依赖任何跨仓库令牌；加密口令在仓库 Secrets `BACKUP_PASSPHRASE`，另存于本地账号清单。
+
+**恢复演练（2026-12-06 实测）**：取当日备份 `daily-20261206`，解密解包后恢复到本地 PG 18 容器（postgres:18-alpine），逐库 `pg_restore`：
+
+- 恢复库数量：13（平台库 + 10 业务库 + neondb + postgres）
+- 行数比对：manifest 中 92 张表逐一 `SELECT count(*)` 核对，**不一致 0 张**（`bm_user` 比对时 4→6 是演练应用以开发模式启动补种了 modeler/reviewer 两个演示账号，`ON CONFLICT DO NOTHING` 不覆盖原 4 个账号；3 张 charge 表首次查询失败为容器刚启动 PostgreSQL 未就绪，复查全部一致）
+- 应用验证：以恢复库启动服务端（新 `APP_SECRET_KEY`），`/api/health` 正常，admin 以轮换后口令登录成功（code=0, role=ADMIN）
+
+结论：备份可解密、可恢复、数据完整，应用能直接在恢复库上运行。
 
 ## 线上复验脚本（scripts/verify/）
 
