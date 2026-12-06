@@ -9,10 +9,10 @@ RUN set -eux; \
       sed -i 's|deb.debian.org|mirrors.aliyun.com|g; s|security.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list; \
     fi
 
-# 单镜像内含 PostgreSQL（随容器启动自举）+ curl（向量服务健康检查/模型下载）
-# ca-certificates 显式安装：--no-install-recommends 不会带 CA 包，curl 会报 exit 77
+# 生产镜像（R5-1）：数据库使用外部托管 PostgreSQL（Neon/RDS），镜像不包含本地 PG。
+# curl 用于构建期模型下载与运行期向量服务健康检查；ca-certificates 显式安装（--no-install-recommends 不带 CA 包）
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends postgresql postgresql-contrib curl ca-certificates \
+  && apt-get install -y --no-install-recommends curl ca-certificates \
   && update-ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
@@ -55,5 +55,9 @@ ENV NODE_ENV=production \
     EMBEDDING_TIMEOUT_MS=20000
 
 EXPOSE 7860
+
+# 非 root 运行（G7/R5-1）：运行时不写文件——日志走 stdout、上传走内存存储，
+# 向量服务日志写 /tmp（全局可写）。本机演示用镜像见 Dockerfile.standalone（含本地 PG，自举需要 root）。
+USER node
 
 ENTRYPOINT ["/app/entrypoint.sh"]

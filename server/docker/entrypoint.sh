@@ -40,21 +40,20 @@ case "$PG_HOST" in
   *) EXTERNAL_PG=1 ;;
 esac
 
-# 注意：不要 export PGSSLMODE/PGPASSWORD 到全局——node-postgres 会读取 PGSSLMODE 并尝试 SSL，
-# 而本地自装 PG 不支持 SSL，会导致应用启动失败。仅在 psql 探测时局部传入；
-# 应用侧 SSL 由 config.js 的 PG_SSL 控制（PG_SSL=true 才启用，外部托管 PG 时设置）。
-psql_check() { PGPASSWORD="$PG_PASSWORD" PGSSLMODE=prefer psql -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$1" -c 'SELECT 1' >/dev/null 2>&1; }
+# 外部 PG 就绪探测用 node + pg（生产镜像不含 psql，见 docker/pg-ready.mjs）：
+# SSL 行为与应用侧 config.js 一致（PG_SSL / PG_SSL_ROOT_CERT）。
+pg_probe() { node /app/server/docker/pg-ready.mjs "$1" >/dev/null 2>&1; }
 
 if [ "$EXTERNAL_PG" = "1" ]; then
   # ---------- 外部托管 PG：跳过本地自举，等待连通 ----------
   echo "[BeModel] 使用外部 PostgreSQL：$PG_HOST:$PG_PORT（跳过容器内 PG 自举）"
   READY=0
   for i in $(seq 1 30); do
-    if psql_check "$PG_ADMIN_DB" || psql_check postgres; then READY=1; break; fi
+    if pg_probe "$PG_ADMIN_DB" || pg_probe postgres; then READY=1; break; fi
     sleep 2
   done
   if [ "$READY" != "1" ]; then
-    echo "[BeModel] 错误：无法连接外部 PostgreSQL $PG_HOST:$PG_PORT（检查 PG_* / PG_SSL / 网络）" >&2
+    echo "[BeModel] 错误：无法连接外部 PostgreSQL $PG_HOST:$PG_PORT（检查 PG_* / PG_SSL / PG_SSL_ROOT_CERT / 网络）" >&2
     exit 1
   fi
   echo "[BeModel] 外部 PostgreSQL 已就绪"
