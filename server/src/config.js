@@ -30,8 +30,17 @@ const pgConn = {
   user: env.PG_USER || 'bemodel',
   password: env.PG_PASSWORD || 'bemodel',
 };
-// 外部托管 PG（Neon / RDS 等）通常强制 SSL：PG_SSL=true 时启用（rejectUnauthorized=false 兼容托管/自签证书）
-if (env.PG_SSL === 'true' || env.PG_SSL === '1') pgConn.ssl = { rejectUnauthorized: false };
+// 外部托管 PG（Neon / RDS 等）通常强制 SSL：PG_SSL=true 时启用（R5-2）。
+// PG_SSL_ROOT_CERT 提供平台根证书（PEM 文本，经空间 Secret 注入；多行内容不能写进 .env，逐行解析会破坏 PEM）时
+// 校验服务端证书链（rejectUnauthorized: true）；未提供时退回不校验（兼容托管/自签），并记 warn 提醒补配。
+if (env.PG_SSL === 'true' || env.PG_SSL === '1') {
+  if (env.PG_SSL_ROOT_CERT) {
+    pgConn.ssl = { rejectUnauthorized: true, ca: env.PG_SSL_ROOT_CERT };
+  } else {
+    pgConn.ssl = { rejectUnauthorized: false };
+    logger.warn('PG_SSL enabled without PG_SSL_ROOT_CERT: database certificate chain is NOT verified', { env: 'PG_SSL_ROOT_CERT' });
+  }
+}
 // 测试隔离：DATA_DIR 存在时，为平台库与各业务库追加测试后缀，避免多套件互相污染
 const testSuffix = env.DATA_DIR ? '_' + path.basename(env.DATA_DIR).replace(/[^A-Za-z0-9_]/g, '_') : '';
 // 平台元数据库名
