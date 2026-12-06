@@ -54,12 +54,15 @@ cd web && npm install && npm run dev
 - LLM 主备密钥通过空间 Secrets 注入（`LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`，备路 `LLM_BACKUP_*`），**不写入仓库**；`/api/health` 返回 `llm: configured`
 - 魔搭网关禁止 `Authorization` 请求头，应用统一使用 `X-Token` 传递登录令牌
 - 探针：`/api/health`（存活，带 `build` 构建标识）、`/api/ready`（就绪，对平台库执行 `SELECT 1`，2 秒预算，失败 503——与存活分开才能区分「进程挂了」和「数据库连不上」）、`/api/diag/xff`（仅在配置了 `DIAG_TOKEN` 时存在，令牌不匹配 403；返回网关对客户端地址头的改写实况，用于实测确定 `trust proxy` 跳数，避免把访客 IP 写进公开日志）
+- 可观测（R3）：日志为结构化 JSON 行（每行一个对象，`t`/`lvl`/`msg`/`req`/`err` 字段，敏感字段名自动脱敏，`LOG_LEVEL` 可调）；每个请求分配 16 位请求 ID 并在响应头 `X-Request-Id` 回带，请求日志记录方法/路径/状态/耗时/真实客户端 IP，错误日志按请求 ID 串联
+- 真实客户端 IP（R3）：经 `/api/diag/xff` 线上实测——魔搭网关整体覆盖 `X-Forwarded-For` 与 `X-Real-IP`（伪造头被丢弃），链路为「客户端 → 内网跳（172.16/12）→ CGNAT 跳（100.64/10）→ 容器（对端 21.0.0.1）」。`trust proxy` 按网段信任（`TRUST_PROXY` 可覆盖：`false` 关闭 / 正整数按跳数 / 逗号分隔网段），设错方向只会「少信」——限流退化为共用桶，不会把伪造头当真
+- 限流（R3）：全局限流每 IP 每分钟 600 次（只拦滥用）；登录 15 次/分钟、注册 5 次/小时、MCP 60 次/分钟（trust proxy 生效后从 120 收紧）；超限返回 429，前端拦截器按信封 `msg` 提示
 - 优雅停机：容器收到 SIGTERM/SIGINT 后停止接收新请求，等待进行中的请求最多 20 秒，再关闭连接池退出；入口脚本载入 `server/.env` 时会记录每个配置项来自容器环境变量还是 .env 文件（只记名字不记值），供密钥迁移核对
 - 镜像内前端使用本地预构建 `web/dist`，构建机只装服务端依赖（npm 走 npmmirror，apt 走阿里云）
 
 **CI/CD（GitHub → 魔搭自动部署）**
 
-push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（PostgreSQL 服务容器里的服务端全量测试，失败则不部署），再由 CI `npm ci && npm run build` 重建前端（校验 X-Token 拦截器，杜绝 dist 漏重建）→ 组装部署子集（Dockerfile / server / embed / web/dist，保留平台 meta）→ 推送创空间 master → `POST /openapi/v1/studios/.../deploy` 触发构建 → 轮询状态，直到线上入口 hash 与 `/api/health` 返回的 `build`（本次 commit，经 `server/.env` 的 `BUILD_SHA` 注入）都与本次构建一致——纯后端改动的入口 hash 不变，只比对入口 hash 会让旧实例立刻满足条件、CI 在平台重建期间就报成功。需在仓库 Secrets 配置 `MODELSCOPE_TOKEN`（魔搭访问令牌，写权限）；`keepalive.yml` 每 6 小时带浏览器 UA ping 双地址防休眠，并以 `--fail` 断言 `/api/health` 返回 `code:0`（站点故障时工作流失败并触发 GitHub 邮件告警）；`security-audit.yml` 每周对 server / web / embed 跑 `npm audit --omit=dev --audit-level=high`，高危（high）及以上公告即失败告警。改前端后无需手动 build——CI 会重建；本地直推创空间时仍须先 `cd web && npm run build`。
+push 到 `main` 触发 `.github/workflows/deploy.yml`：先跑 `server-test`（PostgreSQL 服务容器里的服务端全量测试，失败则不部署），再由 CI `npm ci && npm run build` 重建前端（校验 X-Token 拦截器，杜绝 dist 漏重建）→ 组装部署子集（Dockerfile / server / embed / web/dist，保留平台 meta）→ 推送创空间 master → `POST /openapi/v1/studios/.../deploy` 触发构建 → 轮询状态，直到线上入口 hash 与 `/api/health` 返回的 `build`（本次 commit，经 `server/.env` 的 `BUILD_SHA` 注入）都与本次构建一致——纯后端改动的入口 hash 不变，只比对入口 hash 会让旧实例立刻满足条件、CI 在平台重建期间就报成功。需在仓库 Secrets 配置 `MODELSCOPE_TOKEN`（魔搭访问令牌，写权限）；`monitor.yml` 每 15 分钟监控（取代原 keepalive）：首页可用、入口脚本仅 gzip 协商返回 `Content-Encoding: gzip`、`/api/health` 的 `build` 等于 main 最新 commit（发现意外回退）、每 6 小时一次 `/api/ready`（避免高频访问唤醒托管库）；部署进行中不判定（部署工作流 in_progress 或平台状态非 Running 即视为重建窗口），连续 2 次失败才创建/更新带 `incident` 标签的 Issue 并指派仓库主，恢复后自动关闭；`security-audit.yml` 每周对 server / web / embed 跑 `npm audit --omit=dev --audit-level=high`，高危（high）及以上公告即失败告警。改前端后无需手动 build——CI 会重建；本地直推创空间时仍须先 `cd web && npm run build`。
 
 运行时密钥：全部来自魔搭「空间 Secrets」（平台在容器启动时注入环境变量，入口脚本日志会打印每项来源）。`server/.env` 只携带 `BUILD_SHA` 构建标识，**不含有任何密钥**；创空间仓库历史中的旧 `.env` 明文已全部轮换失效（PG 密码经 Neon API 重置，JWT / APP_SECRET_KEY 换新并重加密数据源密文，账号口令直更数据库）。账号对齐（`SECURITY_*`）已停止注入——账号已落库，后续变更直接改数据库或经空间 Secrets 配置。
 
@@ -294,6 +297,16 @@ docker run --rm -v <repo>:/src:ro node:22-bookworm-slim bash -c 'cp -r /src/web 
 - 应用验证：以恢复库启动服务端（新 `APP_SECRET_KEY`），`/api/health` 正常，admin 以轮换后口令登录成功（code=0, role=ADMIN）
 
 结论：备份可解密、可恢复、数据完整，应用能直接在恢复库上运行。
+
+**独立复验（2026-12-06 第二次演练）**：另起容器从同一份 `daily-20261206` 重做全流程（下载 → 解密 → 逐库恢复 → 比对 → 启动应用），92/92 行数全部一致（本次先比对后启动应用，应用判定「演示业务库已存在且数据达标，跳过播种」）；除登录外另验了 `/api/domain/list`、`/api/concept/list`、`/api/datasource/list` 均正常返回恢复数据。两次演练结论一致。
+
+### 10. 可观测与限流（R3，2026-12-06）
+
+**转发链实测（`/api/diag/xff`，两次请求 + 伪造头对照）**：`X-Forwarded-For` 为「客户端, 172.18.x, 100.116.x」三段，socket 对端恒为 `21.0.0.1`，`X-Real-IP` 与 XFF 首位一致；携带伪造 `X-Forwarded-For: 6.6.6.6` 与 `X-Real-IP: 9.9.9.9` 请求后两个头均被网关整体覆盖——客户端无法注入。据此 `trust proxy` 按网段信任（loopback/linklocal/uniquelocal + 100.64.0.0/10 + 21.0.0.1），单测验证该配置下 `req.ip` 解析为真实客户端。
+
+**结构化日志**：全部 console 输出（7 个文件 30 处）替换为 JSON 行日志器（零依赖约 80 行）；请求日志含 `req.id/method/path/status/duration_ms/ip`，敏感字段名（password/token/secret/api-key/authorization/credential）递归脱敏为 `[redacted]`；每请求 16 位请求 ID 经 `X-Request-Id` 响应头回带，错误日志按 ID 串联。
+
+**测试**：新增 `test/observability.test.js` 10 项（JSON 行形状、脱敏、请求 ID 回带、错误信封、业务异常不记 error 日志、trust proxy 网段解析、全局限流 429）；MCP 限流用例同步收紧到 60。本地全量 188/188 通过（CI 门禁在 ubuntu + PostgreSQL 16 服务容器复跑同一套件）。
 
 ## 线上复验脚本（scripts/verify/）
 

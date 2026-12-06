@@ -3,12 +3,14 @@
  * 平台重建时会直接替换容器，这里保证被替换的瞬间进行中的请求有机会完成。
  * 依赖全部由参数注入，便于单测（exit 可替换为记录函数）。
  */
+import { logger } from './logger.js';
+
 export function createShutdown({
   server,
   close,
   timeoutMs = 20000,
   exit = (code) => process.exit(code),
-  log = console.log,
+  log = (msg) => logger.info('shutdown', { detail: msg }),
 } = {}) {
   let started = false;
   let finished = false;

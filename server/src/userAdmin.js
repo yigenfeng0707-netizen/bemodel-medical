@@ -6,6 +6,7 @@
 // 配置非法时 fail-closed：拒绝启动，避免"以为已加固实则未生效"。
 import bcrypt from 'bcryptjs';
 import { platform } from './db.js';
+import { logger } from './logger.js';
 
 const USER_RE = /^[A-Za-z0-9._%+@-]{1,100}$/;
 const ROLE_RE = /^(ADMIN|EDITOR|REVIEWER|VIEWER)$/;
@@ -84,7 +85,7 @@ export async function applySecurityOverrides(env = process.env) {
   for (const { username, hash } of rotates) {
     const res = await platform.prepare('UPDATE bm_user SET password_hash=? WHERE username=?').run(hash, username);
     rotated.push({ username, matched: res.changes });
-    console.log(`[BeModel][security] 已轮换账号密码：${username}（命中 ${res.changes} 行）`);
+    logger.info('account password rotated', { username, matched: res.changes });
   }
   const created = [];
   // UPSERT：Secret 为账号真相源，每次启动把密码/角色对齐到 Secret 值（容器重建数据重置后仍固定可用）
@@ -93,16 +94,16 @@ export async function applySecurityOverrides(env = process.env) {
   for (const { username, role, hash } of creates) {
     const res = await ins.run(username, hash, username.split('@')[0], role);
     created.push({ username, role, upserted: res.changes });
-    console.log(`[BeModel][security] 已创建/对齐账号：${username}（${role}）`);
+    logger.info('account created or aligned', { username, role });
   }
   const deleted = [];
   for (const username of deletions) {
     const res = await platform.prepare('DELETE FROM bm_user WHERE username=?').run(username);
     deleted.push({ username, matched: res.changes });
-    console.log(`[BeModel][security] 已删除账号：${username}（命中 ${res.changes} 行）`);
+    logger.info('account deleted', { username, matched: res.changes });
   }
   const remaining = await platform.prepare('SELECT username, role FROM bm_user ORDER BY username').all();
-  console.log(`[BeModel][security] 当前账号：${remaining.map(u => `${u.username}(${u.role})`).join(', ') || '(无)'}`);
+  logger.info('current accounts', { accounts: remaining.map(u => `${u.username}(${u.role})`).join(', ') || '(none)' });
   return { rotated, created, deleted, skipped: false, remaining };
 }
 

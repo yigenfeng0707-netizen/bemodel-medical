@@ -76,16 +76,16 @@ test('MCP: 未实现的方法返回 JSON-RPC 错误 -32601', async () => {
   });
 });
 
-test('MCP: 每分钟超过 120 次后返回 429，正确的 Key 也被拦（限流在校验之前）', async () => {
+test('MCP: 每分钟超过 60 次后返回 429，正确的 Key 也被拦（限流在校验之前）', async () => {
   await withKey(KEY, async () => {
-    // 把这个桶打到上限
-    while (sent < 120) {
+    // 把这个桶打到上限（前面用例已消耗 7 次）
+    while (sent < 60) {
       const res = await call({ key: 'wrong-key' });
       assert.equal(res.status, 200, `第 ${sent} 次请求不应被限流`);
     }
     const limited = await call({ key: KEY });
     assert.equal(limited.status, 429);
-    assert.match(limited.headers.get('ratelimit-limit'), /^120$/);
+    assert.match(limited.headers.get('ratelimit-limit'), /^60$/);
     assert.equal(limited.headers.get('ratelimit-remaining'), '0');
     assert.equal(limited.headers.get('x-ratelimit-limit'), null, '不再输出旧版 X-RateLimit-* 头');
     assert.equal(limited.body, null, '限流响应不是 JSON 信封');

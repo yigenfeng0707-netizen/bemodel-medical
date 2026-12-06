@@ -1,4 +1,5 @@
 import { Pool, types } from 'pg';
+import { logger, errorFields } from './logger.js';
 
 // int8(BIGINT) 默认解析为字符串以保 2^53 精度；本应用 id/计数均为小整数，
 // SQLite(node:sqlite) 把 INTEGER 返回为 number——按 SQLite 语义统一解析为数字，避免调用端 '1' !== 1 的类型漂移
@@ -217,7 +218,7 @@ export function poolOptions({
 export function createPool(conn, opts) {
   const pool = new Pool({ ...conn, ...poolOptions(opts) });
   pool.on('error', (err) => {
-    console.error('[PG] idle client error', err.message);
+    logger.error('pg pool idle client error', errorFields(err));
   });
   return pool;
 }

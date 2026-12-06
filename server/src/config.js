@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { logger } from './logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -52,7 +53,7 @@ const demoDbs = {
 // ---------- 密钥强制校验（生产环境缺失即拒绝启动） ----------
 function requireEnv(name) {
   if (!env[name]) {
-    console.error(`[BeModel] 致命：生产环境缺少必填环境变量 ${name}，拒绝启动。`);
+    logger.error('fatal: missing required env, refusing to start', { env: name });
     process.exit(1);
   }
 }
@@ -63,12 +64,30 @@ if (isProd) {
   requireEnv('PG_PASSWORD');
 }
 
+/**
+ * trust proxy 配置（R3-2）。2026-12-06 经 /api/diag/xff 对线上实测：
+ * 魔搭网关整体覆盖 X-Forwarded-For 与 X-Real-IP（客户端伪造的头被丢弃），链路为
+ * 「客户端 → 内网跳（172.16/12 段）→ CGNAT 跳（100.64/10 段）→ 容器（socket 对端 21.0.0.1）」。
+ * 按网段信任而非固定跳数：内网跳数量变化时仍能取到真实客户端 IP；设错只会「少信」——
+ * 退化为所有用户共用一个限流桶（限流变粗），不会把伪造头当真。
+ * TRUST_PROXY 覆盖：false/0 关闭；正整数按跳数；逗号分隔的网段/IP/预定义名按列表。
+ */
+export function parseTrustProxy(value) {
+  const v = String(value ?? '').trim();
+  if (!v) return ['loopback', 'linklocal', 'uniquelocal', '100.64.0.0/10', '21.0.0.1'];
+  if (v === 'false' || v === '0') return false;
+  if (v === 'true') throw new Error('TRUST_PROXY=true 会信任任意伪造的 X-Forwarded-For，拒绝启动；请用网段列表或跳数');
+  const n = Number(v);
+  if (Number.isInteger(n) && n > 0) return n;
+  return v.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
 // 生产环境拒绝 CORS 通配放行（魔搭空间 Secrets 遗留的 "*" 优先级高于 CI 注入 .env，
 // 代码级兜底强制清空——前端由后端同源托管，无需跨域）
 export function sanitizeCorsOrigins(list, prod) {
   const out = [...list];
   if (prod && out.includes('*')) {
-    console.error('[BeModel] CORS_ORIGINS 含 "*"，生产环境拒绝通配放行，已强制禁用跨域（如需放行请列出具体域名）');
+    logger.error('CORS_ORIGINS contains "*", refusing wildcard in production; CORS disabled', {});
     out.length = 0;
   }
   return out;
@@ -81,6 +100,9 @@ export const config = {
   host: env.HOST || '0.0.0.0', // 容器内须监听 0.0.0.0
   // 构建标识：CI 经 server/.env 注入 BUILD_SHA，/api/health 原样返回；本地运行为空串
   buildSha: (env.BUILD_SHA || '').trim(),
+
+  // 反向代理信任链（R3-2，见 parseTrustProxy 注释的线上实测结论）
+  trustProxy: parseTrustProxy(env.TRUST_PROXY),
 
   // PostgreSQL
   pg: { ...pgConn, platformDb, demoDbs, adminDb: env.PG_ADMIN_DB || 'postgres' },

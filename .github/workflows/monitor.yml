@@ -1,0 +1,125 @@
+name: Monitor
+
+# R3-3 定时监控与告警（取代 Keepalive，每 15 分钟）：
+# - 首页可用；入口脚本在仅 gzip 协商下返回 Content-Encoding: gzip（静态预压缩链路）
+# - /api/health 的 build 等于 main 最新 commit（发现意外回退）
+# - 每 6 小时一次 /api/ready（它会访问数据库，频率太高会让托管库无法休眠、消耗免费额度）
+# - 部署进行中不判定（避免把重建窗口当故障）；连续 2 次失败才创建/更新 incident Issue，恢复后自动关闭
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+  actions: read
+
+env:
+  UA: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0"
+  OWNER: gsym236998
+  STUDIO: bemodel-medical
+  REPO: yigenfeng0707-netizen/bemodel-medical
+  SITE: https://gsym236998-bemodel-medical.ms.show
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # ---------- 部署窗口判定：部署工作流进行中、或平台状态非 Running 时跳过所有检查 ----------
+      - name: Gate (skip while deploying)
+        id: gate
+        run: |
+          DEPLOYING=$(gh api "repos/$REPO/actions/workflows/deploy.yml/runs?status=in_progress" --jq '.total_count' 2>/dev/null || echo 0)
+          QUEUED=$(gh api "repos/$REPO/actions/workflows/deploy.yml/runs?status=queued" --jq '.total_count' 2>/dev/null || echo 0)
+          STATUS=$(curl -sS -m 20 "https://modelscope.cn/api/v1/studio/$OWNER/$STUDIO/status" \
+            | python3 -c 'import sys,json;print(json.load(sys.stdin)["Data"]["Status"])' 2>/dev/null || echo Unknown)
+          echo "studio status=$STATUS, deploy runs active=$((DEPLOYING+QUEUED))"
+          if [ "$((DEPLOYING+QUEUED))" -gt 0 ]; then
+            echo "judge=skip"; echo "reason=deploy workflow in progress"; exit 0; fi
+          case "$STATUS" in
+            Running)         echo "judge=yes" ;;
+            *Fail*|*Error*)  echo "judge=yes"; echo "reason=studio status $STATUS（平台构建失败=站点不可用）" ;;
+            *)               echo "judge=skip"; echo "reason=studio status $STATUS（重建窗口）" ;;
+          esac
+
+      # ---------- 常规检查 ----------
+      - name: Checks
+        if: steps.gate.outputs.judge == 'yes'
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          # 1. 首页可用（浏览器 UA；ms.show CDN 过滤默认 UA）
+          curl -sS --fail -m 30 -A "$UA" -o /dev/null "$SITE/" || fail "首页不可达"
+          # 2. 入口脚本仅 gzip 协商时返回 Content-Encoding: gzip
+          ENTRY=$(curl -sS -m 30 -A "$UA" "$SITE/" | grep -oE 'assets/index-[^"]+\.js' | head -1)
+          [ -n "$ENTRY" ] || fail "首页未找到入口脚本引用"
+          ENC=$(curl -sS -m 30 -A "$UA" -H 'Accept-Encoding: gzip' -D - -o /dev/null "$SITE/$ENTRY" \
+            | grep -i '^content-encoding:' | tr -d '\r' | awk '{print $2}')
+          [ "$ENC" = "gzip" ] || fail "入口脚本未按 gzip 协商返回（got: ${ENC:-none}）"
+          # 3. /api/health code:0 且 build 等于 main 最新 commit（发现意外回退）
+          HEAD_SHA=$(gh api "repos/$REPO/commits/main" --jq '.sha')
+          HEALTH=$(curl -sS -m 30 -A "$UA" "$SITE/api/health")
+          echo "$HEALTH" | grep -q '"code":0' || fail "/api/health 非 code:0: $HEALTH"
+          BUILD=$(echo "$HEALTH" | python3 -c 'import sys,json;print((json.load(sys.stdin).get("data") or {}).get("build") or "")')
+          if [ "$BUILD" != "$HEAD_SHA" ]; then
+            # build 落后且该 commit 的部署工作流以失败告终 → 部署门禁拦截，旧版本继续服务（部署工作流自身已邮件告警），此处只提示不算故障
+            LATEST=$(gh api "repos/$REPO/actions/workflows/deploy.yml/runs?per_page=1" --jq '.workflow_runs[0] | "\(.head_sha) \(.conclusion)"')
+            if [ "$LATEST" = "$HEAD_SHA failure" ]; then
+              echo "::notice::main HEAD 的部署被 CI 门禁拦截，线上继续服务旧版本 build=${BUILD:0:7}"
+            else
+              fail "线上 build(${BUILD:0:7}) != main HEAD(${HEAD_SHA:0:7})——可能回退或部署未完成（deploy run: $LATEST）"
+            fi
+          fi
+          echo "checks ok: home / gzip / health code:0 build=${BUILD:0:7}"
+
+      # ---------- 就绪检查（每 6 小时一次，避免高频访问唤醒托管库） ----------
+      - name: Ready check (every 6h)
+        if: steps.gate.outputs.judge == 'yes'
+        run: |
+          H=$(date -u +%H); H=$((10#$H))
+          if [ $((H % 6)) -ne 0 ]; then echo "skip (UTC hour $H not multiple of 6)"; exit 0; fi
+          RESP=$(curl -sS -m 30 -A "$UA" -w '\n%{http_code}' "$SITE/api/ready")
+          CODE=$(echo "$RESP" | tail -1)
+          DB=$(echo "$RESP" | head -1 | python3 -c 'import sys,json;print((json.load(sys.stdin).get("data") or {}).get("db") or "")' 2>/dev/null || echo parse-error)
+          [ "$CODE" = "200" ] && [ "$DB" = "up" ] || { echo "::error::ready check failed (http=$CODE db=$DB)"; exit 1; }
+          echo "ready ok: db up"
+
+      # ---------- 告警：连续 2 次失败才创建/更新 incident Issue（用上一次运行结论做状态） ----------
+      - name: Alert (2 consecutive failures)
+        if: failure()
+        run: |
+          PREV=$(gh api "repos/$REPO/actions/workflows/monitor.yml/runs?status=completed&per_page=1" \
+            --jq '.workflow_runs[0].conclusion' 2>/dev/null || echo unknown)
+          echo "previous completed monitor run: $PREV"
+          if [ "$PREV" != "failure" ]; then
+            echo "连续失败计数 1/2，暂不告警（连续 2 次才创建 Issue）"; exit 0; fi
+          STATUS=$(curl -sS -m 20 "https://modelscope.cn/api/v1/studio/$OWNER/$STUDIO/status" \
+            | python3 -c 'import sys,json;print(json.load(sys.stdin)["Data"]["Status"])' 2>/dev/null || echo unknown)
+          HEALTH=$(curl -sS -m 20 -A "$UA" "$SITE/api/health" | head -c 300 || echo unreachable)
+          BODY=$(printf '监控连续 2 次检查失败（%s UTC）。\n\n- 平台状态: `%s`\n- `/api/health`: `%s`\n- [监控运行记录](https://github.com/%s/actions/workflows/monitor.yml)\n\n恢复后本 Issue 将自动关闭。' \
+            "$(date -u '+%F %T')" "$STATUS" "$HEALTH" "$REPO")
+          NUM=$(gh issue list -R "$REPO" --label incident --state open --json number --jq '.[0].number' || true)
+          if [ -n "$NUM" ]; then
+            gh issue comment "$NUM" -R "$REPO" --body "$BODY"
+          else
+            gh issue create -R "$REPO" --label incident --assignee "${GITHUB_REPOSITORY_OWNER}" \
+              --title "BeModel 线上监控告警：连续 2 次检查失败" --body "$BODY"
+          fi
+
+      # ---------- 恢复：检查通过且确实执行过检查时，关闭 incident Issue ----------
+      - name: Recover (close incident issues)
+        if: steps.gate.outputs.judge == 'yes' && success()
+        run: |
+          NUMS=$(gh issue list -R "$REPO" --label incident --state open --json number --jq '.[].number' || true)
+          [ -n "$NUMS" ] || exit 0
+          for NUM in $NUMS; do
+            gh issue comment "$NUM" -R "$REPO" --body "已恢复：$(date -u '+%F %T') UTC 检查全部通过，自动关闭。"
+            gh issue close "$NUM" -R "$REPO"
+          done

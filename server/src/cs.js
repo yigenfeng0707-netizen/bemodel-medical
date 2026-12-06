@@ -1,6 +1,7 @@
 import express from 'express';
 import { platform, now, businessDb, probeOne } from './db.js';
 import { config } from './config.js';
+import { logger, errorFields } from './logger.js';
 import { BizException, ok, validateSql, maskPatientRows, maskName } from './common.js';
 import { chat, parseJsonLoose } from './llm.js';
 import { getMetric, evaluateMetric, listProbed } from './metric.js';
@@ -493,7 +494,7 @@ export async function analyticsAsk(q) {
       traceId, links: [{ label: '证据链', route: `/trace?type=QA&key=${traceId}` }],
     };
   } catch (e) {
-    console.error('[SemanticQA] QUERY 执行失败:', e.message, '| ds =', plan.ds, '| sql =', plan.sql);
+    logger.error('semantic query failed', { ds: plan.ds, sql: plan.sql, ...errorFields(e) });
     // 协议纠错一次：把 PG 报错回喂 LLM 修复 SQL，修复后仍失败才降级
     try {
       const ctx = await buildSemanticContext();

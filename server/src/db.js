@@ -1,4 +1,5 @@
 import { config } from './config.js';
+import { logger } from './logger.js';
 import { makeAdapter, createPool, toPgPlaceholders } from './pg.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +34,7 @@ export async function ensureDatabases() {
     const res = await adminPool.query('SELECT 1 FROM pg_database WHERE datname=$1', [dbName]);
     if (!res.rows.length) {
       await adminPool.query(`CREATE DATABASE "${dbName}"`);
-      console.log(`[BeModel] 已创建数据库 ${dbName}`);
+      logger.info('database created', { db: dbName });
     }
   }
 }
