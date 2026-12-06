@@ -609,7 +609,7 @@ async function openDetail(row) {
   detail.value = await conceptDetail(row.code);
   detailDrawer.value = true;
   innerTab.value = 'attr';
-  loadGraph();
+  // 抽屉「图」标签页由 graphNodes/graphEdges computed 随 detail 响应式渲染，无需额外加载
 }
 const graphNodes = computed(() => {
   if (!detail.value) return [];
@@ -668,8 +668,9 @@ const kgEdges = computed(() => {
     }));
 });
 function kgTip(p) {
+  // richText 提示框（R4-4 XSS 缓解）不解析 HTML，换行用 \n
   const r = p.data.raw;
-  return `${r.code}（${r.name}）<br/>域：${r.domainCode}｜状态：${r.status}<br/>生效映射表：${r.stats?.mappingCount || 0}`;
+  return `${r.code}（${r.name}）\n域：${r.domainCode}｜状态：${r.status}\n生效映射表：${r.stats?.mappingCount || 0}`;
 }
 watch(tab, async (t) => { if (t === 'graph' && !graphTabLoaded.value) { graphAll.value = await architectureOverview(); graphTabLoaded.value = true; } });
 

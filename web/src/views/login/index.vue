@@ -17,7 +17,7 @@
           <el-input v-model="password" type="password" show-password placeholder="密码" @keyup.enter="doLogin" />
         </el-form-item>
         <el-button type="primary" style="width:100%" :loading="loading" @click="doLogin">登 录</el-button>
-        <div class="switch-line">还没有账号？<el-link type="primary" :underline="false" @click="mode = 'register'">邮箱注册</el-link></div>
+        <div v-if="regOpen" class="switch-line">还没有账号？<el-link type="primary" :underline="false" @click="mode = 'register'">邮箱注册</el-link></div>
       </el-form>
 
       <el-form v-else @submit.prevent>
@@ -37,13 +37,15 @@
         <div class="switch-line">已有账号？<el-link type="primary" :underline="false" @click="mode = 'login'">返回登录</el-link></div>
       </el-form>
 
-      <div class="demo-accounts">注册账号为只读权限（VIEWER）；演示账号与角色权限见项目 README「演示账号」表（评审材料同）。</div>
+      <div class="demo-accounts">{{ regOpen
+        ? '注册账号为只读权限（VIEWER）；演示账号与角色权限见项目 README「演示账号」表（评审材料同）。'
+        : '自助注册暂未开放（试用期），账号由管理员创建；演示账号见 README「演示账号」表。' }}</div>
     </el-card>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { login, register } from '../../api';
@@ -61,6 +63,14 @@ const regName = ref('');
 const regPwd = ref('');
 const regPwd2 = ref('');
 const loading = ref(false);
+// 注册开关由服务端 /api/health 下发（R4-5，D3 决策：试用期默认关闭）
+const regOpen = ref(false);
+onMounted(async () => {
+  try {
+    const d = await fetch('/api/health').then((r) => r.json());
+    regOpen.value = !!d?.data?.registration;
+  } catch { /* 探测失败按关闭处理，注册入口隐藏 */ }
+});
 
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 

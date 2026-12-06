@@ -6,11 +6,13 @@ import { config } from './config.js';
  * GET /api/health 的响应体。build 是构建标识（CI 经 server/.env 注入 BUILD_SHA，见 deploy.yml）：
  * 部署工作流轮询到 build 等于本次 commit 才判定新实例已在线——纯后端改动不改变前端入口 hash，
  * 只比对入口 hash 会让旧实例立刻满足条件，CI 在平台重建镜像期间就报成功。
+ * registration：自助注册是否开放（R4-5，D3 决策默认关闭）——登录页据此显隐注册入口。
  */
-export function healthPayload({ buildSha = config.buildSha, llmConfigured = false } = {}) {
+export function healthPayload({ buildSha = config.buildSha, llmConfigured = false, registration = false } = {}) {
   return ok({
     status: 'up',
     llm: llmConfigured ? 'configured' : 'degraded',
+    registration: !!registration,
     build: buildSha,
     time: new Date().toISOString(),
   });
@@ -73,10 +75,11 @@ export function probeRouter({
   dbProbe,
   diagToken = config.diagToken,
   trustProxy = () => undefined,
+  registrationEnabled = () => false,
 } = {}) {
   const router = express.Router();
   router.get('/health', (req, res) => {
-    res.json(healthPayload({ llmConfigured: !!llmConfigured() }));
+    res.json(healthPayload({ llmConfigured: !!llmConfigured(), registration: !!registrationEnabled() }));
   });
   router.get('/ready', async (req, res) => {
     const dbUp = await readinessProbe({ query: dbProbe });

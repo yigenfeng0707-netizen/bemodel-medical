@@ -10,7 +10,8 @@ process.env.EMBEDDING_TIMEOUT_MS = '1';
 
 const dir = path.resolve('data-test', 'register');
 process.env.DATA_DIR = dir;
-delete process.env.REGISTRATION_ENABLED;
+// R4-5（D3）：生产默认关闭自助注册；本套件测注册流程本身，显式打开
+process.env.REGISTRATION_ENABLED = 'true';
 
 let app, server, platform, auth, ensureDatabases;
 
@@ -94,15 +95,15 @@ test('密码策略：短密码 / 含邮箱 / 弱口令模式均拒绝', async ()
   }
 });
 
-test('REGISTRATION_ENABLED=false 时拒绝注册', async () => {
-  process.env.REGISTRATION_ENABLED = 'false';
+test('REGISTRATION_ENABLED 未配置（默认关闭）或 =false 时拒绝注册，=true 时恢复', async () => {
+  delete process.env.REGISTRATION_ENABLED;
   try {
-    const r = await post('/api/auth/register', { username: 'new.user@example.com', password: GOOD.password });
-    assert.equal(r.code, 500);
-    assert.match(r.msg, /未开放/);
-  } finally { delete process.env.REGISTRATION_ENABLED; }
+    const closed = await post('/api/auth/register', { username: 'new.user@example.com', password: GOOD.password });
+    assert.equal(closed.code, 500);
+    assert.match(closed.msg, /未开放/);
+  } finally { process.env.REGISTRATION_ENABLED = 'true'; }
   const r = await post('/api/auth/register', { username: 'new.user@example.com', password: GOOD.password });
-  assert.equal(r.code, 0, '删除开关后应恢复注册');
+  assert.equal(r.code, 0, '重新打开后应恢复注册');
 });
 
 test('邮箱大小写归一：大写注册后小写可登录且重复注册被拒', async () => {

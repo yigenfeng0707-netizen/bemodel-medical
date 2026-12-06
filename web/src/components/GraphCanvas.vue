@@ -40,6 +40,10 @@ function render() {
   chart.setOption({
     tooltip: {
       formatter: props.tooltipFormatter || undefined,
+      // R4-4（echarts 5.6.0 中危 XSS 缓解）：提示框用 canvas 富文本渲染，不生成 DOM，
+      // 消除「数据值拼进 HTML 提示框」的注入面；换行用 \n（richText 不解析 <br/> 等标签）。
+      // 6.x 升级另开一轮回归。
+      renderMode: 'richText',
       confine: true,
     },
     legend: props.categories.length ? { data: props.categories.map(c => c.name), bottom: 0 } : undefined,

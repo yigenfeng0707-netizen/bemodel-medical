@@ -139,14 +139,15 @@ const graphEdges = computed(() => data.value.edges
 const EDGE_COLOR = { BELONG: '#c0d4e8', RELATION: '#67c23a', MAPPING: '#13c2c2', DS_TABLE: '#f56c6c', RULE_BIND: '#e6a23c', METRIC_BIND: '#722ed1' };
 
 function tip(p) {
+  // richText 提示框（R4-4 XSS 缓解）不解析 HTML，换行用 \n；数据值不再拼进 HTML
   if (p.dataType === 'edge') {
     const r = p.data.raw;
-    return `${r.names || r.kind}${r.inverseOf ? ' ⇄ ' + r.inverseOf : ''}<br/>${r.kind}`;
+    return `${r.names || r.kind}${r.inverseOf ? ' ⇄ ' + r.inverseOf : ''}\n${r.kind}`;
   }
   const r = p.data.raw;
-  if (r.type === 'CONCEPT') return `${r.code}（${r.name}）<br/>域：${r.domainCode}｜状态：${r.status}<br/>生效映射表：${r.stats?.mappingCount || 0}`;
-  if (r.type === 'TABLE') return `物理表 ${r.id.slice(2)}<br/>数据源：${r.dsCode}`;
-  return `${r.name || r.code}<br/>${r.type}`;
+  if (r.type === 'CONCEPT') return `${r.code}（${r.name}）\n域：${r.domainCode}｜状态：${r.status}\n生效映射表：${r.stats?.mappingCount || 0}`;
+  if (r.type === 'TABLE') return `物理表 ${r.id.slice(2)}\n数据源：${r.dsCode}`;
+  return `${r.name || r.code}\n${r.type}`;
 }
 function onNodeClick(d) {
   const r = d.raw;

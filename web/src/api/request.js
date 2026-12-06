@@ -1,14 +1,17 @@
 import axios from 'axios';
 import { ElMessage } from 'element-plus';
+import { startRequest, endRequest } from './progress.js';
 
 const instance = axios.create({ baseURL: '/api', timeout: 180000 });
 instance.interceptors.request.use((cfg) => {
   const token = localStorage.getItem('bemodel_token');
   if (token) cfg.headers['X-Token'] = token;
+  startRequest();
   return cfg;
 });
 instance.interceptors.response.use(
   (resp) => {
+    endRequest();
     const body = resp.data;
     if (body && typeof body === 'object' && 'code' in body) {
       if (body.code === 0) return body.data;
@@ -18,6 +21,7 @@ instance.interceptors.response.use(
     return body;
   },
   (err) => {
+    endRequest();
     const status = err.response?.status;
     const body = err.response?.data;
     if (status === 401) {

@@ -153,9 +153,12 @@ authRouter.post('/login', async (req, res) => {
   await auditLogin(req, name, true, 'SUCCESS');
   res.json(ok({ token: issueToken(user), username: user.username, displayName: user.display_name, role: user.role }));
 });
-// ---------- 邮箱注册（REGISTRATION_ENABLED 控制，默认开放；注册即 VIEWER 只读） ----------
+// ---------- 邮箱注册（REGISTRATION_ENABLED 控制；注册即 VIEWER 只读） ----------
+// D3 决策（2026-12-06）：试用期默认关闭自助注册——仅 REGISTRATION_ENABLED=true 时开放，
+// 账号由管理员建号。需要开放时在空间 Secrets 配置 REGISTRATION_ENABLED=true 即可，
+// 前端注册入口随 /api/health 的 registration 字段显隐，无需改前端。
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
-export function registrationEnabled() { return process.env.REGISTRATION_ENABLED !== 'false'; }
+export function registrationEnabled() { return process.env.REGISTRATION_ENABLED === 'true'; }
 export function passwordProblems(username, pwd) {
   const problems = [];
   if (String(pwd).length < 12) problems.push('长度至少 12 位');

@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build && node scripts/precompress.mjs",
     "preview": "vite preview",
-    "test:responsive": "node test/responsive/sweep.mjs"
+    "test:responsive": "node test/responsive/sweep.mjs",
+    "test": "vitest run",
+    "lint": "eslint src"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
@@ -19,7 +21,14 @@
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@vitejs/plugin-vue": "^5.2.1",
-    "vite": "^5.4.11"
+    "eslint": "^10.16.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
+    "jsdom": "^31.0.1",
+    "playwright": "^1.62.0",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.9"
   }
 }

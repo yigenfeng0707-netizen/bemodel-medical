@@ -7,7 +7,7 @@ import { config } from './config.js';
 import { logger, requestLogger, errorHandler, errorFields } from './logger.js';
 import { platform, ensureDatabases, closeAllPools } from './db.js';
 import { createShutdown } from './lifecycle.js';
-import { authRouter, requireAuth, authorize, seedUsers } from './auth.js';
+import { authRouter, requireAuth, authorize, seedUsers, registrationEnabled } from './auth.js';
 import { llmRouter, llmEnabled } from './llm.js';
 import { probeRouter } from './health.js';
 import { ontologyRouter } from './ontology.js';
@@ -98,6 +98,7 @@ app.use('/api', probeRouter({
   llmConfigured: llmEnabled,
   dbProbe: (sql) => platform.prepare(sql).get(),
   trustProxy: () => app.get('trust proxy'),
+  registrationEnabled,
 }));
 
 // ---------- 统一错误处理（HTTP 200 + code 信封，与原版一致） ----------

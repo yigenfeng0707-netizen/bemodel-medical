@@ -46,8 +46,77 @@ jobs:
           # 并行套件占用连接较多，默认并发会撞 PG 连接上限（53300）；与 README 的本地建议一致
           node --test --test-concurrency=2 "test/*.test.js"
 
+  # 前端单测与 lint 门禁（R4-2）：登录态存储 / 请求拦截器 / 断点判断等，失败不部署
+  web-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Lint and unit test
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+          npm test
+
+  # 响应式回归门禁（R4-3）：dev 模式服务端（PostgreSQL 服务容器）+ vite dev server，
+  # Playwright 跑 18 路由 × 3 视口 = 54 项检查，失败不部署
+  web-responsive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bemodel
+          POSTGRES_PASSWORD: bemodel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bemodel"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start backend (dev mode, seeds admin/admin123)
+        working-directory: server
+        env:
+          PG_HOST: 127.0.0.1
+          PG_PORT: 5432
+          PG_USER: bemodel
+          PG_PASSWORD: bemodel
+          PORT: 18080
+        run: |
+          npm ci --no-audit --no-fund
+          nohup node src/index.js > /tmp/backend.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:18080/api/health >/dev/null && break
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:18080/api/health || { cat /tmp/backend.log; exit 1; }
+      - name: Start frontend dev server and run responsive sweep
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          nohup npm run dev > /tmp/vite.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:5173/ >/dev/null && break
+            sleep 2
+          done
+          curl -sf -o /dev/null http://127.0.0.1:5173/ || { cat /tmp/vite.log; exit 1; }
+          # vite 代理 /api 到 127.0.0.1:18080（vite.config.js 默认值）
+          npm run test:responsive
+
   deploy:
-    needs: server-test
+    needs: [server-test, web-test, web-responsive]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
