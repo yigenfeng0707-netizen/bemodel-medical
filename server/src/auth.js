@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import bcrypt from 'bcryptjs';
+import { bcryptCompare, bcryptHash } from './bcryptPool.js';
 import express from 'express';
 import { platform, now } from './db.js';
 import { BizException, ok } from './common.js';
@@ -144,7 +144,10 @@ authRouter.post('/login', async (req, res) => {
     throw new BizException('失败次数过多，账号已临时锁定，请 15 分钟后再试');
   }
   const user = await platform.prepare('SELECT * FROM bm_user WHERE username=?').get(name);
-  if (!user || !bcrypt.compareSync(password || '', user.password_hash)) {
+  // bcrypt 在 worker 线程池执行（R5-4 压测发现：主线程执行无论同步/异步都是连续 CPU 块，
+  // 并发登录时事件循环最大连续阻塞 10 秒，读接口在登录风暴下吞吐 1.3 rps 近乎瘫痪；
+  // worker 池后 78 rps 照常服务）
+  if (!user || !(await bcryptCompare(password || '', user.password_hash))) {
     registerFailure(name);
     await auditLogin(req, name, false, 'BAD_CREDENTIALS');
     throw new BizException('用户名或密码错误');
@@ -179,7 +182,7 @@ authRouter.post('/register', async (req, res) => {
   }
   const name = String(displayName || '').trim().slice(0, 64) || email.split('@')[0];
   await platform.prepare('INSERT INTO bm_user(username, password_hash, display_name, role) VALUES (?,?,?,?)')
-    .run(email, bcrypt.hashSync(String(password), 12), name, 'VIEWER');
+    .run(email, await bcryptHash(String(password), 12), name, 'VIEWER');
   const ip = req.ip || req.socket?.remoteAddress || '';
   const ua = String(req.headers['user-agent'] || '').slice(0, 500);
   await platform.prepare('INSERT INTO bm_login_audit(username, ip, user_agent, success, result) VALUES (?,?,?,?,?)')
@@ -202,8 +205,8 @@ authRouter.get('/me', async (req, res) => {
 
 export async function seedUsers() {
   const ins = platform.prepare('INSERT INTO bm_user(username, password_hash, display_name, role) VALUES (?,?,?,?) ON CONFLICT(username) DO NOTHING');
-  await ins.run('admin', bcrypt.hashSync('admin123', 12), '平台管理员', 'ADMIN');
-  await ins.run('modeler', bcrypt.hashSync('model123', 12), '建模工程师', 'EDITOR');
-  await ins.run('reviewer', bcrypt.hashSync('reviewer123', 12), '本体评审员', 'REVIEWER');
-  await ins.run('viewer', bcrypt.hashSync('viewer123', 12), '只读访客', 'VIEWER');
+  await ins.run('admin', await bcryptHash('admin123', 12), '平台管理员', 'ADMIN');
+  await ins.run('modeler', await bcryptHash('model123', 12), '建模工程师', 'EDITOR');
+  await ins.run('reviewer', await bcryptHash('reviewer123', 12), '本体评审员', 'REVIEWER');
+  await ins.run('viewer', await bcryptHash('viewer123', 12), '只读访客', 'VIEWER');
 }

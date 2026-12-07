@@ -1,0 +1,33 @@
+{
+  "title": "bcrypt 事件循环阻塞微基准：compareSync vs 异步 API vs worker 池",
+  "date": "2026-12-07",
+  "env": "Windows 宿主 node v24.18.1，12 逻辑核，bcryptjs 2.4.3，cost 12，预生成 hash（hash 成本不计入）",
+  "method": "50 个并发 compare('admin123', hash)；事件循环探针 setInterval(10ms)，统计 tick 间隔分布",
+  "results": {
+    "sync_compareSync_x50": {
+      "wallMs": 42679,
+      "perOpMs": 853.6,
+      "eventLoop": { "ticks": 0, "maxGapMs": null, "note": "42.7s 全程无一个 10ms tick——事件循环被完全独占" }
+    },
+    "idle_baseline": { "eventLoop": { "ticks": 32, "avgGapMs": 15.6, "maxGapMs": 17 } },
+    "async_compare_x50": {
+      "wallMs": 40410,
+      "perOpMs": 808.2,
+      "eventLoop": { "ticks": 10, "avgGapMs": 4040.9, "maxGapMs": 10105, "blockedOver100ms": 9, "note": "bcryptjs 异步 API 仅在整块计算间 setImmediate 让出，单个 compare 仍是 ~800ms 连续 CPU 块" }
+    },
+    "worker_pool_x50": {
+      "wallMs": 4260,
+      "perOpMs": 85.2,
+      "ok": 50,
+      "eventLoop": { "ticks": 273, "avgGapMs": 18.1, "maxGapMs": 46, "p95Ms": 32, "blockedOver100ms": 0 }
+    },
+    "worker_pool_plus_reader": {
+      "note": "登录风暴期间每 20ms 注入一个轻量任务模拟读请求",
+      "wallMs": 3730,
+      "readsServedDuringLogin": 123,
+      "eventLoop": { "ticks": 551, "avgGapMs": 18.4, "maxGapMs": 839, "blockedOver100ms": 1 }
+    },
+    "worker_pool_hash_x1": { "wallMs": 653, "valid": true }
+  },
+  "conclusion": "同步版事件循环全程饿死；bcryptjs 异步 API 仍有 10.1s 连续阻塞；worker 池 maxGap 46ms 且多核并行（12 核 50 并发 4.3s，10 倍吞吐）"
+}

@@ -1,0 +1,90 @@
+{
+ "tag": "fixed-workerpool",
+ "at": "2026-12-07T07:50:07.588Z",
+ "results": {
+  "login_c10": {
+   "url": "http://127.0.0.1:18080/api/auth/login",
+   "connections": 10,
+   "duration": 30.23,
+   "total": 1598,
+   "sent": 1608,
+   "errors": 0,
+   "timeouts": 0,
+   "non2xx": 0,
+   "statusCodeStats": {
+    "200": {
+     "count": 1598
+    }
+   },
+   "avgMs": 187.68,
+   "p50Ms": 182,
+   "p95Ms": 262,
+   "p99Ms": 280,
+   "maxMs": 969,
+   "rps": 53.27
+  },
+  "login_c50_overload": {
+   "url": "http://127.0.0.1:18080/api/auth/login",
+   "connections": 50,
+   "duration": 30.18,
+   "total": 1318,
+   "sent": 1368,
+   "errors": 0,
+   "timeouts": 0,
+   "non2xx": 0,
+   "statusCodeStats": {
+    "200": {
+     "count": 1318
+    }
+   },
+   "avgMs": 1121.91,
+   "p50Ms": 1113,
+   "p95Ms": 1369,
+   "p99Ms": 1497,
+   "maxMs": 1814,
+   "rps": 43.94
+  },
+  "arch_during_login_storm": {
+   "url": "http://127.0.0.1:18080/api/architecture/overview",
+   "connections": 10,
+   "duration": 30.19,
+   "total": 2330,
+   "sent": 2340,
+   "errors": 0,
+   "timeouts": 0,
+   "non2xx": 0,
+   "statusCodeStats": {
+    "200": {
+     "count": 2330
+    }
+   },
+   "avgMs": 128.59,
+   "p50Ms": 116,
+   "p95Ms": 247,
+   "p99Ms": 292,
+   "maxMs": 370,
+   "rps": 77.67
+  },
+  "arch_c50_solo": {
+   "url": "http://127.0.0.1:18080/api/architecture/overview",
+   "connections": 50,
+   "duration": 30.2,
+   "total": 3126,
+   "sent": 3176,
+   "errors": 0,
+   "timeouts": 0,
+   "non2xx": 0,
+   "statusCodeStats": {
+    "200": {
+     "count": 3126
+    }
+   },
+   "avgMs": 478.44,
+   "p50Ms": 443,
+   "p95Ms": 833,
+   "p99Ms": 1022,
+   "maxMs": 1216,
+   "rps": 104.2
+  }
+ }
+}
