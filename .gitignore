@@ -35,3 +35,5 @@ server/*token*.txt
 .neon
 # Python 字节码缓存
 __pycache/
+# 课题资料（汇报/发布 PPTX，仅本地保留，不入代码仓库）
+课题落地实践/
