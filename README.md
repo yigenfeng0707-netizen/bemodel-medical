@@ -424,7 +424,8 @@ server/src/
 └── docker/entrypoint.sh  # 容器入口：初始化 PG → 自举密钥 → 启动后端
 server/test/          # node:test：10 个文件 110 个测试（按 DATA_DIR 后缀隔离库）
 web/src/              # Vue3：18 组页面 + api + store + router
-Dockerfile            # 两阶段：前端构建 + 后端/PostgreSQL 单镜像
+Dockerfile            # 生产镜像：不含 PostgreSQL，USER node 非 root
+Dockerfile.standalone # 本机/演示镜像：含内置 PostgreSQL 自举
 docker-compose.yml    # 单服务编排（端口 7860 + 数据卷）
 _reference/           # 原仓库源码（研究用）
 ```
@@ -437,6 +438,15 @@ _reference/           # 原仓库源码（研究用）
 4. **对比实验室/沙盘**：沙盒为独立 PG 库克隆（16 张表：HIS 医嘱/费用/映射、LIS 字典、药房、收费、EMR 过敏），工具循环协议与四态诚实终态（DONE/BUDGET_CUT/FORMAT_FAILED/LLM_UNAVAILABLE）一致。已验证：GATE 三臂同题全 DONE（A=工具循环 3 步 / B=裸 SQL 9 步 / C=固定系统诚实边界），SILO 裂缝定位可复现 5 笔/¥205。
 5. 定时任务（30 分钟巡检 / 每日对账）用 setInterval 表达。
 6. 原版 45 个 Flyway 迁移整合为单 schema + 运行时 DataSeeder（幂等、确定性、无 Random）。
+
+## 许可证、安全与接口文档
+
+- [LICENSE](./LICENSE) — Apache License 2.0
+- [CHANGELOG.md](./CHANGELOG.md) — 按 R1–R5 批次编排的变更记录，每个条目含提交 SHA、日期与摘要
+- [SECURITY.md](./SECURITY.md) — 漏洞报告渠道、代码已有的缓解措施、以及「我们不做的事」
+- [docs/mcp-api.md](./docs/mcp-api.md) — `POST /mcp` 端点的 JSON-RPC 契约（鉴权、限流、两个只读工具的入参出参）
+
+运行环境：Node.js ≥ 22（`server/package.json` 的 `engines.node`），Express 5 + PostgreSQL 15。
 
 ## 安全提示
 
